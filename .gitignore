@@ -24,3 +24,7 @@ quanto-api/uploads/
 
 # External reference/analysis tool folder
 newone/
+
+# Netlify CLI local state
+.netlify/
+
