@@ -1,0 +1,791 @@
+ <!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper bc-page">
+    <!-- Content Header (Page header) -->
+    <section class="content-header bc-header">
+        <h1 class="bc-page-title">
+            <a href back-button title="Back"><i class="fa fa-arrow-left"></i></a>
+            <span>Warehouse / Barcode Generation</span>
+            <small class="bc-subtitle" ng-show="message">{{message}}</small>
+        </h1>
+        <ol class="breadcrumb bc-action-bar" ng-show="ShowImage">
+            <li ng-click="ShowImage=false"><a><i class="fa fa-eye-slash"></i><span>Hide Image</span></a></li>
+        </ol>
+
+        <ol class="breadcrumb bc-action-bar" ng-hide="ShowImage">
+            <li ng-show="!ShowSearch" ng-click="SwitchPanel()"><a><i class="fa fa-search"></i><span>Search</span></a></li>
+            <li ng-show="ShowSearch" ng-click="Search()"><a><i class="fa fa-search"></i><span>Search</span></a></li>
+            <li ng-show="ShowSearch && SearchResult.length>0" ng-click="exporttoExcel(igrid,'Invoice Entries', 'Invoice')"><a><i class="fa fa-download"></i><span>Export</span></a></li>
+
+            <li ng-show="currentitem != null && currentitem.id>0 && CanEdit && !ShowSearch" ng-click="Conversion2Bit(currentitem)"><a><i class="fa fa-location-arrow"></i><span>To Bit</span></a></li>
+            <li ng-show="currentitem != null && currentitem.id>0 && CanEdit && !ShowSearch" ng-click="Conversion(currentitem)"><a><i class="fa fa-location-arrow"></i><span>To Multiple</span></a></li>
+            <li ng-show="currentitem != null && currentitem.id>0 && CanEdit && !ShowSearch" ng-click="SizeChange(currentitem)"><a><i class="fa fa-location-arrow"></i><span>Size/Qty</span></a></li>
+            <li ng-show="currentitem != null && currentitem.id>0 && !ShowSearch" ng-click="Damaged(currentitem)"><a><i class="fa fa-exclamation-triangle"></i><span>Shortage</span></a></li>
+
+            <li ng-show="hasselected && CanDelete && !ShowSearch" ng-click="DeleteBarcode()"><a><i class="fa fa-trash"></i><span>Remove Barcode</span></a></li>
+            <li ng-show="hasselected && CanChangePrice && !HideSellingValue && !ShowSearch" ng-click="UpdatePrice()"><a><i class="fa fa-save"></i><span>Update Price</span></a></li>
+            <li ng-show="hasselected && CanEdit && !ShowSearch" ng-click="SaveMultiple(currentitem)"><a><i class="fa fa-save"></i><span>Save All</span></a></li>
+            <li ng-show="currentitem != null && currentitem.id>0 && CanEdit && !ShowSearch" ng-click="Save(currentitem)"><a><i class="fa fa-save"></i><span>Save</span></a></li>
+
+            <li ng-show="CanCreate && Invoice.PendingBarcodes>0 && !ShowSearch" ng-click="GenarateBarcodeMultiple()"><a><i class="fa fa-barcode"></i><span>Generate All</span></a></li>
+            <li ng-show="Invoice.Lrinvoiceitems.length>0 && !ShowSearch" ng-click="PrintVendorInvoice()"><a><i class="fa fa-print"></i><span>Print Bill</span></a></li>
+            <li ng-show="(Invoice.Lrinvoiceitems.length>0 || ShowSearch)" ng-click="PrintSelected(true, currentitem != null && currentitem.id>0 ? currentitem.id : 0)"><a><i class="fa fa-print"></i><span>Print</span></a></li>
+            <li ng-show="Invoice.Lrinvoiceitems.length>0 && Invoice.allowgenerte && !ShowSearch" ng-click="PrintSelected(false)"><a><i class="fa fa-check-square-o"></i><span>Choose Barcode</span></a></li>
+
+            <li ng-show="ShowSearch" ng-click="SwitchPanel()"><a><i class="fa fa-backward"></i><span>Back</span></a></li>
+            <li ng-show="Invoice.Lrinvoiceitems.length>0 && !ShowSearch" ng-click="exporttoExcel(egrid,'vendorinvoice', 'vendorinvoice')"><a><i class="fa fa-download"></i><span>Download</span></a></li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content bc-content">
+        <!-- Default Barcode Workspace (Reference Image 1) -->
+        <div class="bc-workspace-card" ng-hide="ShowSearch">
+            <div class="bc-main-grid">
+                <!-- Left ~74%: Barcode Item Grid -->
+                <div class="bc-grid-panel">
+                    <div id="gridList"></div>
+                </div>
+
+                <!-- Right ~26%: Invoice / Barcode Info Panel -->
+                <aside class="bc-info-panel">
+                    <div class="bc-info-kv">
+                        <div class="bc-kv-row" ng-hide="HideSupplier">
+                            <span class="bc-kv-label">SUPPLIER</span>
+                            <span class="bc-kv-val">{{Invoice.suppliercompanyname}}</span>
+                        </div>
+                        <div class="bc-kv-row">
+                            <span class="bc-kv-label">COMPANY</span>
+                            <span class="bc-kv-val">{{Invoice.companyname}}</span>
+                        </div>
+                        <div class="bc-kv-row">
+                            <span class="bc-kv-label">PIECES</span>
+                            <span class="bc-kv-val">{{Invoice.generatedpieces || 0}}/{{Invoice.noofpieces || 0}}</span>
+                        </div>
+                        <div class="bc-kv-row">
+                            <span class="bc-kv-label">INV. NO</span>
+                            <span class="bc-kv-val">
+                                {{Invoice.invoiceno}}<span ng-show="Invoice.invoiceno && Invoice.invoicedate"> / </span>{{Invoice.invoicedate | date :'dd-MM-yyyy'}}
+                            </span>
+                        </div>
+                        <div class="bc-kv-row">
+                            <span class="bc-kv-label">ENTRY.NO</span>
+                            <span class="bc-kv-val">
+                                {{Invoice.lrentryno || Invoice.invoiceentryno}}<span ng-show="(Invoice.lrentryno || Invoice.invoiceentryno) && Invoice.entrydate"> / </span>{{Invoice.entrydate | date :'dd-MM-yyyy'}}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Contextual Item / Barcode Controls (shown when an item row is selected/active) -->
+                    <div class="bc-item-editor" ng-show="(currentitem != null && currentitem.id>0) || hasselected">
+                        <div class="bc-item-toolbar" ng-show="currentitem != null && currentitem.id>0">
+                            <file-upload class="btn btn-xs btn-info"
+                                         resize="true" max-width="1280"
+                                         max-height="1280" preview="false" ng-model="barcodefile"
+                                         filemodel="barcodefile"
+                                         filetype="DATA"
+                                         onuploadcomplete='fileuploadedcomplete'
+                                         uri='File/UploadXLSX/{{UserInfo.OrganizationID}}/'
+                                         multiple="false">
+                                <i class="fa fa-upload"></i> Barcode
+                            </file-upload>
+                            <button type="button" class="btn btn-xs btn-default" ng-click="CollectImage()">
+                                <i class="fa fa-image"></i> Image
+                            </button>
+                            <button type="button" class="btn btn-xs btn-warning"
+                                    ng-show="system_barcodeonceprint && CanResetBarcodePrintCount"
+                                    ng-click="ResetPrint(currentitem)">
+                                <i class="fa fa-refresh"></i> Reset
+                            </button>
+                        </div>
+
+                        <div class="bc-attr-grid">
+                            <div class="bc-attr-field bc-attr-full">
+                                <label>Product</label>
+                                <select class="form-control input-sm" select2="Product"
+                                        options="product.id as product.name for product in ProductList track by product.id"
+                                        ng-model="currentitem.productid" focusid="product"></select>
+                            </div>
+                            <div class="bc-attr-field" ng-show="SupportQtyEdit">
+                                <label>Qty</label>
+                                <input type="text" class="input-sm form-control" ng-model="currentitem.buyingqty" />
+                            </div>
+                            <div class="bc-attr-field">
+                                <label>Design</label>
+                                <input type="text" class="form-control input-sm" ng-model="currentitem.designid" focusid="design" />
+                            </div>
+                            <div class="bc-attr-field">
+                                <label>Brand</label>
+                                <select class="form-control input-sm" select2="Brand"
+                                        options="brand.id as brand.name for brand in BrandName track by brand.id"
+                                        ng-model="currentitem.Details.brandid"></select>
+                            </div>
+                            <div class="bc-attr-field">
+                                <label>Size</label>
+                                <select class="form-control input-sm" select2=""
+                                        options="size.id as size.name for size in SizeList track by size.id"
+                                        ng-model="currentitem.Details.sizeid"></select>
+                            </div>
+                            <div class="bc-attr-field">
+                                <label>Style</label>
+                                <select class="form-control input-sm" select2=""
+                                        options="style.id as style.name for style in StyleList track by style.id"
+                                        ng-model="currentitem.Details.styleid"></select>
+                            </div>
+                            <div class="bc-attr-field">
+                                <label>Color</label>
+                                <select class="form-control input-sm" select2=""
+                                        options="color.id as color.name for color in ColorList track by color.id"
+                                        ng-model="currentitem.Details.colourid"></select>
+                            </div>
+                            <div class="bc-attr-field" ng-hide="CanChangePrice==false || HideSellingValue">
+                                <label>MRP</label>
+                                <input type="text" class="form-control input-sm" ng-change="MRPChanged(currentitem)" ng-model="currentitem.mrp" />
+                            </div>
+                            <div class="bc-attr-field" ng-hide="CanChangePrice==false || HideSellingValue">
+                                <label>Disc %</label>
+                                <input type="text" class="form-control input-sm" ng-change="salediscountChanged(currentitem)" ng-model="currentitem.salediscountpercentage" />
+                            </div>
+                            <div class="bc-attr-field bc-attr-full" ng-hide="HideCostingValue">
+                                <label>GLN/EAN/IMEI No</label>
+                                <input type="text" class="input-sm form-control" placeholder="GLN/IMEI No" ng-model="currentitem.Details.serialno" />
+                            </div>
+                        </div>
+
+                        <div class="bc-gen-footer">
+                            <span class="bc-piece-stat">{{totalqty}}/{{totalsalableqty}}</span>
+                            <span class="bc-code-badge" ng-show="currentitem.barcode">{{currentitem.barcode}}</span>
+                            <button type="button" class="btn btn-primary btn-xs"
+                                    ng-show="CanCreate && currentitem != null && currentitem.id>0 && currentitem.allowgenerte"
+                                    ng-click="GenerateBarcode(currentitem)">
+                                Generate Barcode
+                            </button>
+                            <button type="button" class="btn btn-primary btn-xs"
+                                    ng-show="CanCreate && Invoice.PendingBarcodes>0 && (!currentitem || !currentitem.allowgenerte)"
+                                    ng-click="GenarateBarcodeMultiple()">
+                                Pending Barcode
+                            </button>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        </div>
+
+        <!-- Preserved Invoice Search & Selection Workflow (Reference Image 2) -->
+        <div class="bc-search-shell" ng-show="ShowSearch">
+            <aside class="bc-search-filters">
+                <div class="bc-search-heading">
+                    <span>Search Invoices for Barcode</span>
+                    <button type="button" class="btn btn-xs btn-info" ng-click="Search()">
+                        <i class="fa fa-search"></i> Find
+                    </button>
+                </div>
+                <div class="bc-search-fields">
+                    <div class="bc-sfield">
+                        <label>COMPANY</label>
+                        <select class="input-sm form-control" select2="" ng-model="SearchCondition.companyid"
+                                options="item.id as item.name for item in BuyingCompany track by item.id"></select>
+                    </div>
+                    <div class="bc-sfield">
+                        <label>SUPPLIER</label>
+                        <select class="input-sm form-control" select2="" ng-model="SearchCondition.supplierid"
+                                options="item.id as item.name for item in Suppliers track by item.id"></select>
+                    </div>
+                    <div class="bc-sfield">
+                        <label>INVOICE DATE</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" daterange="SearchCondition.fromdate,SearchCondition.todate" class="input-sm form-control">
+                        </div>
+                    </div>
+                    <div class="bc-sfield">
+                        <label>ENTRY DATE</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" daterange="SearchCondition.entryfromdate,SearchCondition.entrytodate" class="input-sm form-control">
+                        </div>
+                    </div>
+                    <div class="bc-sfield">
+                        <label>INVOICE NO</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.invoiceno" focusid="first" />
+                    </div>
+                    <div class="bc-sfield">
+                        <label>LR ENTRY NO</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.lrentryno" />
+                    </div>
+                    <div class="bc-sfield">
+                        <label>Entry No</label>
+                        <input type="text" class="form-control input-sm" onkeyenter="Search()" ng-model="SearchCondition.invoiceentryno" />
+                    </div>
+                    <div class="bc-sfield">
+                        <label>Barcode</label>
+                        <input type="text" class="form-control input-sm" onkeyenter="Search()" ng-model="SearchCondition.barcode" focusid="searchbarcode" />
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </section>
+</div><!--End Product details-->
+<!-- /.content-wrapper -->
+
+
+<script type="text/ng-template" id="ChooseBarecodes">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:200px">Product</th>
+                            <th style="width:80px">Design</th>
+                            <th style="width:80px">Size</th>
+                            <th style="width:120px">Barcode</th>
+                            <th style="width:80px">No</th>
+                            <th style="width:60px">Qty</th>
+                            <th style="width:130px">Copy</th>
+                            <th style="width: 100px;">
+                                <input style="margin-left:25px" type="checkbox" ng-model="selectall" ng-change="selectchanged(selectall)" />
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList|filter:searchbarcode">
+                            <td>{{item.sno}}</td>
+                            <td>{{item.name}}</td>
+                            <td>{{item.designid}}</td>
+                            <td>{{item.sizename}}</td>
+                            <td>{{item.code}}</td>
+                            <td>{{item.no}}</td>
+                            <td>{{item.qty}}</td>
+                            <td><input type="number" ng-model="item.copy" ng-change="selectchanged()" /></td>
+                            <td><input style="margin-left:25px" type="checkbox" ng-model="item.selected" ng-change="selectchanged()" /></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons" style="margin-top:10px">
+            <div>
+                <input ng-model="selectall" type="checkbox" ng-change="SelectAllChanged(BarcodeList)" class="pull-left" />
+                <input type="text" ng-model="searchbarcode" style="width:125px" placeholder="Barcode" class="pull-left" />
+                <input type="text" ng-model="fixcopy" style="width:70px" onkeyenter="SetCopy()" placeholder="Copies" class="pull-left" />
+                <input type="text" ng-model="fixno" style="width:100px" onkeyenter="SetSelection()" placeholder="from-to" class="pull-left" />
+                <input type="number" ng-model="packagesize" style="width:70px" placeholder="Package Size" class="pull-left" />
+                <label ng-bind="TotalCopy" style="color:brown;font-size:large;padding-left:5px" class="pull-left"></label>
+            </div>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Select</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ResetBarecodes">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:200px">Product</th>
+                            <th style="width:120px">Barcode</th>
+                            <th style="width:80px">No</th>
+                            <th style="width:60px">Qty</th>
+                            <th style="width:130px">Count</th>
+                            <th style="width: 100px;">
+                                <input style="margin-left:25px" type="checkbox" ng-model="selectall" ng-change="selectchanged(selectall)" />
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList|filter:searchbarcode">
+                            <td>{{item.sno}}</td>
+                            <td>{{item.name}}</td>
+                            <td>{{item.code}}</td>
+                            <td>{{item.no}}</td>
+                            <td>{{item.qty}}</td>
+                            <td><input type="number" ng-model="item.count" ng-change="selectchanged()" /></td>
+                            <td><input style="margin-left:25px" type="checkbox" ng-model="item.selected" ng-change="selectchanged()" /></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons" style="margin-top:10px">
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Select</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+
+
+<script type="text/ng-template" id="BitConversion">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="row row-padbot-15">
+                <div class="form-group col-md-4">
+                    <label style="color:brown"><b>Product</b></label>
+                    <label for="inputEmail3" class="col-md-12 control-label">
+                        <select class="form-control" style="width: 100%;" select2="Product"
+                                options="product.id as product.name for product in ProductList track by product.id"
+                                ng-model="ItemDetails.productid"></select>
+                    </label>
+                </div>
+                <div class="input-group input-group-sm col-sm-8 no-padding">
+                    <div class="col-md-3" style="padding-left:1px;padding-right:1px">
+                        <label style="color:brown"><b>Qty</b></label>
+                        <input type="text" class="input-sm form-control" focusonenter="mrp" placeholder="Qty" ng-model="sizeInfo" focusid="sizeInfo">
+                    </div>
+                    <div class="col-md-3" style="padding-left:1px;padding-right:1px">
+                        <label style="color:brown"><b>MRP</b></label>
+                        <input type="text" class="input-sm form-control" style="width: 100%;" placeholder="MRP" focusid="mrp" ng-change="mrpChange()"
+                               focusonenter="salediscountpercentage" ng-model="ItemDetails.mrp">
+                    </div>
+                    <div class="col-md-3 no-padding">
+                        <label style="color:brown"><b>Discnt %</b></label>
+                        <input type="text" class="input-sm form-control" style="width: 100%;" placeholder="salediscountpercentage" ng-change="salediscountChanged()"
+                               focusid="salediscountpercentage" ng-model="ItemDetails.salediscountpercentage" onkeyenter="CreateItems()">
+                    </div>
+
+                    <div class="col-md-3" style="padding-left:1px;">
+                        <label style="color:brown"><b>Final Price</b></label>
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="input-sm form-control" style="width: 100%;" ng-readonly="true" value="{{ItemDetails.sellingprice-ItemDetails.salediscount}}" />
+                            <span class="input-group-btn" style="width:10px">
+                                <button type="button" class="btn btn-info btn-sm btn-flat glyphicon glyphicon-plus-sign" ng-click="CreateItems(false)"></button>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <table fixed-header="250px">
+                    <thead>
+                        <tr>
+                            <th class="no-padding" width="150px">Name</th>
+                            <th class="no-padding" width="100px">Qty</th>
+                            <th class="no-padding" width="100px">MRP</th>
+                            <th class="no-padding" width="100px">Discount</th>
+                            <th class="no-padding" width="100px">Final</th>
+                            <th class="no-padding" width="70PX">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in PopupList track by $index">
+                            <td>{{item.name}}</td>
+                            <td>{{item.sellableqty}}</td>
+                            <td>{{item.mrp}}</td>
+                            <td>{{item.salediscountpercentage}}</td>
+                            <td>{{item.sellingprice-item.salediscount}}</td>
+                            <td><button type="button" class="btn btn-xs btn-primary" ng-click="Delete(item)">Delete</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-6">
+            <label for="inputEmail3" class="col-md-4 control-label">{{Created}}/{{Total}}</label>
+            <div class="col-md-4" style="padding-left:1px;padding-right:1px">
+                <label style="color:brown"><b>Is Bit</b></label>
+                <input type="checkbox" ng-model="isbit" style="padding-left:25px">
+            </div>
+            <div class="col-md-4" style="padding-left:1px;padding-right:1px">
+                <label style="color:brown"><b>Partial</b></label>
+                <input type="checkbox" ng-model="ispartial" style="padding-left:25px">
+            </div>
+        </div>
+        <div class="col-md-6">
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="isView || !CanClear" ng-click="Clear()">Clear</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="isView" ng-click="Selected()">OK</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ChooseSize">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:150px">Product</th>
+                            <th style="width:100px">Barcode</th>
+                            <th style="width:150px">Size</th>
+                            <th style="width:50px">Qty</th>
+                            <th style="width:100px">
+                                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Select
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList|filter:searchbarcode">
+                            <td>{{item.sno}}</td>
+                            <td>{{item.name}}</td>
+                            <td>{{item.code}}</td>
+                            <td><select class="form-control" select2="" style="width: 100%;" ng-change="item.selected=true;" options="size.id as size.name for size in SizeList track by size.id" ng-model="item.sizeid"></select></td>
+                            <td style="text-align:center"><input type="text" ng-change="item.selected=true;" ng-model="item.qty" /></td>
+                            <td style="text-align:center"><input type="checkbox" ng-model="item.selected" /></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <input ng-model="selectall" type="checkbox" ng-change="SelectAllChanged(BarcodeList)" />
+            <input type="text" ng-model="searchbarcode" style="width:150px" placeholder="Barcode" />
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Change Size</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="UpdateSelectedQty()">Update Qty</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="ChooseBit">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:150px">Product</th>
+                            <th style="width:100px">Barcode</th>
+                            <th style="width:100px">
+                                &nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Select
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList|filter:searchbarcode">
+                            <td>{{item.sno}}</td>
+                            <td>{{item.name}}</td>
+                            <td>{{item.code}}</td>
+                            <td style="text-align:center"><input type="checkbox" ng-model="item.selected" /></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <input ng-model="selectall" type="checkbox" ng-change="SelectAllChanged(BarcodeList)" />
+            <input type="text" ng-model="searchbarcode" style="width:150px" placeholder="Barcode" />
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Change</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+
+
+<script type="text/ng-template" id="UploadImage">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:120px">Barcode</th>
+                            <th style="width:120px">Image</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList|filter:searchbarcode">
+                            <td>{{item.sno}}</td>
+                            <td>{{item.code}}</td>
+                            <td>
+                                <div ng-show="item.imageid != null && item.imageid != ''" style="height:36px;width:36px;display:inline">
+                                    <a target="_blank" href="File/Show/{{UserInfo.OrganizationID}}/{{item.imageid}}">
+                                        <img style="height:32px" ng-src="File/Thumbnail/{{UserInfo.OrganizationID}}/{{item.imageid}}" />
+                                    </a>
+                                </div>
+                                <div ng-show="item.imageid != null && item.imageid != ''"
+                                     style="height:24px;width:24px;display:inline">
+                                    <button class="warning" ng-click="ImageDeleted(item)">
+                                        <i class="fa fa-trash" style="font-size:large;color:orangered"></i>
+                                    </button>
+                                </div>
+                                <div ng-hide="item.imageid != null && item.imageid != ''" style="display:inline">
+                                    <div class="col-md-6 no-padding">
+                                        <file-upload class="btn btn-xs btn-success btn-rad btn-trans file-upload"
+                                                     resize="true" max-width="1280"
+                                                     max-height="1280" preview="false" ng-model="item.imageid"
+                                                     filemodel="item.imageid" onuploadcomplete="ImageUploaded"
+                                                     filetype="IMAGE"
+                                                     multiple="false">
+                                            <i class="fa fa-upload"></i>
+                                        </file-upload>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <input type="text" ng-model="searchbarcode" style="width:125px" placeholder="Barcode" />
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="UploadBarcode">
+    <div class="ngdialog-message">
+        <div class="md-col-12" style="margin-bottom:10px">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:120px" ng-repeat="scode in BarcodeListColumns">
+                                <div class="th-inner">
+                                    <input style="display:inline" type="checkbox" ng-model="scode.selected" />
+                                    <span style="display:inline">{{scode.name}}</span>
+                                </div>
+                            </th>
+                            <th style="width:120px">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList track by $index">
+                            <td>
+                                <div style="display:inline">
+                                    &nbsp;&nbsp;<input type="checkbox" ng-model="item.selected" ng-change="ItemSelected(item,BarcodeList)" />
+                                </div>
+                                <div style="display:inline">{{item.sno}}</div>
+                            </td>
+                            <td ng-repeat="scode in item.codes track by $index">{{scode}}</td>
+                            <td>
+                                <button class="warning" ng-click="DeleteBarcode(item)">
+                                    <i class="fa fa-trash" style="font-size:large;color:orangered"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="Save()">Save</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+
+
+<script type="text/ng-template" id="ChooseLocation">
+    <div class="ngdialog-message">
+
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:200px">Product</th>
+                            <th style="width:100px">Size</th>
+                            <th style="width:100px">Cost</th>
+                            <th style="width:100px">Retail</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList">
+                            <td>{{item.sno}}</td>
+                            <td>{{Parent.SearchRef(item.productid,Parent.ProductList)}}</td>
+                            <td>{{Parent.SearchRefDirect(item.Details.sizeid,Parent.SizeList)}}</td>
+                            <td>{{item.basebuyingprice}}/{{item.buyingprice}}</td>
+                            <td width="250px">
+                                <select class="form-control input-sm" select2="" ng-model="item.tstocklocationid"
+                                        style="width:100%"
+                                        options="item.id as item.name for item in Locations track by item.id"></select>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <div class="md-col-12" style="padding-top:10px">
+                <div style="width:280px;display:inline-block" class="pull-right">
+                    <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" ng-click="Selected()">Change</button>
+                    <button type="button" class="ngdialog-button ngdialog-button-secondary  pull-right" ng-click="closeThisDialog()">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="DNCNOverrideDialog">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Reason</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <select class="form-control" select2='Purchase Entry Location'
+                            style="width:100%;"
+                            ng-model="request.item.overridemode"
+                            options="item.id as item.name for item in Reasons track by item.id"></select>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="DNCNDialog">
+    <div class="ngdialog-message">
+
+        <div class="md-col-12">
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:200px">Product</th>
+                            <th style="width:100px">Size</th>
+                            <th style="width:100px">Cost</th>
+                            <th style="width:50px">Qty</th>
+                            <th style="width:100px" ng-hide="notetype == 1">Actual Price</th>
+                            <th style="width:100px" ng-hide="notetype == 2">Actual Qty</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList">
+                            <td>{{item.sno}}</td>
+                            <td style="overflow:hidden">{{Parent.SearchRef(item.productid,Parent.ProductList)}}</td>
+                            <td>{{Parent.SearchRefDirect(item.Details.sizeid,Parent.SizeList)}}/{{item.designid}}</td>
+                            <td>{{item.basebuyingprice}}/{{item.buyingprice}}</td>
+                            <td>{{item.buyingqty}}</td>
+                            <td ng-hide="notetype == 1">
+                                <input type="text" class="form-control input-sm no-padding" tablecell style="width: 90%"
+                                       ng-change="pricechanged(item)" ng-model="item.nbuyingprice">
+                            </td>
+                            <td ng-hide="notetype == 2">
+                                <input type="text" class="form-control input-sm no-padding" tablecell style="width: 90%"
+                                       ng-change="qtychanged(item)" ng-model="item.nactualqty">
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <div class="row" style="padding-top:10px">
+                <div class="col-md-12">
+                
+                <div class="col-md-2 no-padding" ng-hide="notetype == 2">
+                    <div class="col-md-12 no-padding">Add Qty</div>
+                    <div style="color:orangered" class="col-md-12 no-padding">{{qtyadded}}</div>
+                </div>
+                <div class="col-md-2 no-padding" ng-hide="notetype == 2">
+                    <div class="col-md-12 no-padding">Rem Qty</div>
+                    <div style="color:orangered" class="col-md-12 no-padding">{{qtyremoved}}</div>
+                </div>
+                <div class="col-md-2 no-padding" ng-hide="notetype == 1">
+                    <div class="col-md-12 no-padding">Add Value</div>
+                    <div style="color:orangered" class="col-md-12 no-padding">{{valinc}}</div>
+                </div>
+                <div class="col-md-2 no-padding" ng-hide="notetype == 1">
+                    <div class="col-md-12 no-padding">Rem Value</div>
+                    <div style="color:orangered" class="col-md-12 no-padding">{{valdec}}</div>
+                </div>
+                <div class="col-md-2 no-padding">
+                    <div class="col-md-12 no-padding">Add Tax</div>
+                    <div style="color:orangered" class="col-md-12 no-padding">{{taxinc}}</div>
+                </div>
+                <div class="col-md-2 no-padding">
+                    <div class="col-md-12 no-padding">Rem Tax</div>
+                    <div style="color:orangered" class="col-md-12 no-padding">{{taxdec}}</div>
+                </div>
+            </div>
+            </div>
+            <div class="row" style="padding-top:10px">
+                <div class="col-md-12">
+
+                       
+                <div class="pull-left" style="width:120px">
+                    <select class="form-control input-sm"
+                            style="width:100%"
+                            ng-model="notetype"
+                            ng-change="NoteTypeChanged()"
+                            ng-options="item.id as item.name for item in NoteTypes"></select>
+                </div>
+
+                
+                <div class="pull-left" ng-show="crnotevalue>0" style="color:darkgreen;font-size:medium">
+                    Generate Credit Note : <span style="color: forestgreen; font-size: large"> {{crnotevalue}}</span>
+                </div>
+                <div class="pull-left" ng-show="drnotevalue>0" style="color: orangered; font-size: medium">
+                    Generate Debit Note :<span style="color: red; font-size: large "> {{drnotevalue}}</span>
+                </div>
+             
+                <div style="display:inline-block" class="pull-right">
+                    <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" ng-click="Selected()">Generate</button>
+                    <button type="button" class="ngdialog-button ngdialog-button-secondary  pull-right" ng-click="closeThisDialog()">Close</button>
+                </div>
+            </div>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/ng-template" id="UpdateImage">
+    <div class="ngdialog-message">
+        <div class="col-md-12 no-padding" ng-hide="ShowSnap">
+            <video id="video" width="640" height="480" autoplay></video>
+        </div>
+
+        <div class="col-md-12 no-padding" ng-show="ShowSnap">
+            <canvas id="canvas" width="640" height="480"></canvas>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-left" focusid="capture" onkeyenter="Capture(true)" ng-click="Capture(true)">Capture</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+
+<script type="text/ng-template" id="ChangeStockMarker">
+    <div class="ngdialog-message">
+        <div class="table-responsive mailbox-messages" style="height:200px">
+            <div class="col-md-12">
+                <label><b>All the Selected Items will be Either Added/Removed from the Below Selected Marking</b></label>
+            </div>
+            <div class="col-md-12">
+                <label>Retail Location</label>
+            </div>
+            <div class="col-md-12">
+                <select class="form-control" select2="Location" style="width: 100%;" options="item.id  as item.name for item in Locations track by item.id" ng-model="locationid"></select>
+            </div>
+            <div class="col-md-12">
+                <label>Stock Marker</label>
+            </div>
+            <div class="col-md-12">
+                <select class="form-control" select2="Stock Marker" style="width: 100%;" options="item.id  as item.name for item in MarkerType track by item.id" ng-model="markerid"></select>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" style="background-color:#00A65A" ng-click="AddFromList('Add')">Add To List</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" style="background-color:#DD4B39" ng-click="RemoveFromList('Delete')">Remove From List</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" style="background-color:#DD4B39" ng-click="DeleteAll('DeleteAll')">Remove All</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-left" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>

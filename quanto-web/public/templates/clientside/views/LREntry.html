@@ -1,0 +1,602 @@
+<div>
+    <!-- Content Wrapper. Contains page content -->
+    <div class="content-wrapper">
+        <!-- Content Header (Page header) -->
+        <section class="content-header">
+            <h1>
+                <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+                Warehouse / Transport Entry <span style="color:orangered" ng-show="LastEntryNo && LastEntryNo != ''">{{LastEntryNo}}({{LastEntryBundles}} Bundles)</span>
+            </h1>
+            <ol class="breadcrumb">
+                <li ng-show="Navigation.create" style="cursor:pointer" ng-click="Clear()"><a><i class="fa fa-file"></i> New</a></li>
+                <li ng-show="Navigation.save" ng-disabled="SaveRequest" style="cursor:pointer" ng-click="SaveOnly()"><a><i class="fa fa-save"></i> Save</a></li>
+                <li ng-show="Navigation.save" ng-disabled="SaveRequest" style="cursor:pointer" ng-click="SaveAndNext()"><a><i class="fa fa-save"></i> Save&amp;Next</a></li>
+                <li ng-show="Navigation.delete" style="cursor:pointer" ng-click="Delete()"><a><i class="fa fa-trash"></i> Delete</a></li>
+                <li ng-show="Navigation.search" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i> Search</a></li>
+                <li ng-show="Navigation.edit" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('EDIT')"><a><i class="fa fa-backward"></i> Back</a></li>
+                <li ng-show="LREntry.id>0" style="cursor:pointer" ng-click="PrintBarcode()"><a><i class="fa fa-barcode"></i> Print Bundle Sticker</a></li>
+                <li ng-show="Navigation.searchentity && SearchResult.length>0" style="cursor:pointer" ng-click="exporttoExcel(igrid,'LR Entry Report', 'LREntry')"><a><i class="fa fa-download"></i> Export</a></li>
+                <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="Search()"><a><i class="fa fa-search-plus"></i> Search</a></li>
+                <li ng-show="Navigation.save && currentimportdata != null && Slide.title != 'Import Quanto Bill'" style="cursor:pointer" ng-click="UploadBill()"><a><i class="fa fa-upload"></i> Import Excel Bill</a></li>
+                <li ng-show="Navigation.save && importbill != null && Slide.title == 'Import Quanto Bill'" style="cursor:pointer" ng-click="UploadQuantoBill()"><a><i class="fa fa-upload"></i> Import Quanto Bill</a></li>
+                <li ng-show="Slide.title == 'Import LR' && LRImportRows.length" style="cursor:pointer"
+                    ng-click="ImportSelectedLREntries()" ng-disabled="LRImporting">
+                    <a><i class="fa fa-upload"></i>{{LRImporting ? ('Importing ' + LRImportProgress + '...') : ('Import Selected (' + LRImportSelectedCount() + ')')}}</a>
+                </li>
+                <li ng-show="Slide.title == 'LR Received' && LRReceivedRows.length" style="cursor:pointer"
+                    ng-click="UpdateSelectedLRStatus()" ng-disabled="LRReceivedUpdating">
+                    <a><i class="fa fa-check"></i>{{LRReceivedUpdating ? ('Updating ' + LRReceivedProgress + '...') : ('Update LR Status (' + LRReceivedSelectedCount() + ')')}}</a>
+                </li>
+            </ol>
+        </section>
+
+        <!-- Main content -->
+        <section class="content lrentry-content-area">
+            <div class="box box-primary lrentry-page-box" ng-hide="ShowSearch">
+                <div class="box-body lrentry-form">
+                    <div class="lrentry-form-grid">
+
+                        <!-- LEFT SECTION: Party, LR & Location Details -->
+                        <div class="lrentry-section lrentry-section-left">
+                            <div class="lrentry-field">
+                                <label class="required control-label">Company</label>
+                                <select class="form-control input-sm" select2="Buying Company"
+                                        ng-model="LREntry.lrcompanyid"
+                                        options="item.id as item.name for item in Company track by item.id"
+                                        focusid="first" focusonenter="lrmode" ng-change="CompanyChanged()"></select>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="required control-label">LR Mode</label>
+                                    <select class="form-control input-sm" select2="Mode"
+                                            ng-model="LREntry.modeofdelivery"
+                                            options="item.id as item.name for item in ModeofDelivery track by item.id"
+                                            focusid="lrmode" focusonenter="lrno"></select>
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="required control-label">LR No</label>
+                                    <input type="text" class="form-control input-sm" placeholder="e.g. MSS-44192"
+                                           ng-model="LREntry.lrno" ng-change="GetLastLRInfo()"
+                                           focusonenter="lrdate" focusid="lrno">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="required control-label">LR Date</label>
+                                    <input type="text" class="form-control input-sm datepicker"
+                                           datemodule="LREntry.lrdate" ng-model="LREntry.lrdate"
+                                           focusid="lrdate" focusonenter="receiveddate">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Received Date</label>
+                                    <input type="text" class="form-control input-sm datepicker"
+                                           datemodule="LREntry.receiveddate" ng-model="LREntry.receiveddate"
+                                           focusid="receiveddate" focusonenter="supplierid">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-field">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <label class="required control-label" style="margin-bottom:2px;">Supplier</label>
+                                    <span ng-show="LREntry.SupplierGSTNo" style="font-size:10.5px; color:#9a3412; font-weight:600;">{{LREntry.SupplierGSTNo}}</span>
+                                </div>
+                                <div class="lrentry-supplier-wrap">
+                                    <input type="text" class="form-control input-sm" style="max-width:115px;"
+                                           placeholder="GSTIN" ng-show="system_showlgstonlrentry"
+                                           onkeyenter="SearchSupplierGST()" ng-model="LREntry.SupplierGSTNo" />
+                                    <select class="form-control input-sm" select2="Supplier"
+                                            ng-model="LREntry.supplierid"
+                                            options="item.id as item.name for item in FilteredSuppliers track by item.id"
+                                            ng-change="GetLastSupplier()"
+                                            focusid="supplierid" focusonenter="agentid"></select>
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-detail">
+                                <div class="lrentry-field">
+                                    <label class="required control-label">Agent / Commission</label>
+                                    <select class="form-control input-sm" select2="Agent"
+                                            ng-model="LREntry.agentid"
+                                            options="item.id as item.name for item in Agents track by item.id"
+                                            ng-change="AgentChanged()"
+                                            focusid="agentid" focusonenter="agentcommission"></select>
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Comm %</label>
+                                    <input type="text" class="form-control input-sm" placeholder="0"
+                                           ng-model="LREntry.agentcommission"
+                                           focusonenter="transportid" focusid="agentcommission">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-field" ng-show="ShowSourceSupplier">
+                                <label class="required control-label">Source Supplier</label>
+                                <select class="form-control input-sm" select2="Supplier"
+                                        ng-model="LREntry.sourcesupplierid"
+                                        options="item.id as item.name for item in Suppliers track by item.id"
+                                        focusid="sourcesupplierid" focusonenter="transportid"></select>
+                            </div>
+
+                            <div class="lrentry-field">
+                                <label class="control-label">Transport</label>
+                                <select class="form-control input-sm" select2="Transport"
+                                        ng-model="LREntry.transportid"
+                                        options="item.id as item.name for item in Transports track by item.id"
+                                        focusid="transportid" focusonenter="fromlocationid"></select>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="control-label">From City</label>
+                                    <select class="form-control input-sm" select2="City"
+                                            ng-model="LREntry.fromlocationid"
+                                            options="item.id as item.name for item in FromLocations track by item.id"
+                                            focusid="fromlocationid" focusonenter="receivinglocationid"></select>
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Receiving City</label>
+                                    <select class="form-control input-sm" select2="City"
+                                            ng-model="LREntry.receivinglocationid" focusid="receivinglocationid"
+                                            onkeyenter="locationidfocus()"
+                                            options="item.id as item.name for item in ReceivingLocations track by item.id"></select>
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-2" ng-show="LocationConfig.showwarehouse || LocationConfig.showentrylocation">
+                                <div class="lrentry-field" ng-show="LocationConfig.showwarehouse">
+                                    <label class="control-label">Warehouse</label>
+                                    <select class="form-control input-sm" select2="Warehouse Location"
+                                            ng-change="WarehouseChanged()" ng-model="LREntry.locationid"
+                                            focusid="locationid" onkeyenter="entrylocationidfocus()"
+                                            options="item.id as item.name for item in WarehouseLocations track by item.id"></select>
+                                </div>
+                                <div class="lrentry-field" ng-show="LocationConfig.showentrylocation">
+                                    <label ng-class="showroomentryno?'required control-label':'control-label'">Entry Location</label>
+                                    <select class="form-control input-sm" select2="Purchase Entry Location"
+                                            ng-model="LREntry.entrylocationid" focusid="elocationid"
+                                            focusonenter="Rlocationid" ng-change="ShowLastEntryNo()"
+                                            options="item.id as item.name for item in RetialLocations track by item.id"></select>
+                                </div>
+                            </div>
+
+                            <div class="lrentry-field">
+                                <label ng-class="warehousenotrequired?'required control-label':'control-label'">{{LocationConfig.label || 'Auto transfer Location'}}</label>
+                                <select class="form-control input-sm" select2="Auto Transfer Location" id="mySelect"
+                                        ng-model="LREntry.retaillocationid" focusid="Rlocationid"
+                                        focusonenter="purchasemanagerid"
+                                        options="item.id as item.name for item in AllowedRetialLocations track by item.id"></select>
+                            </div>
+
+                            <div class="lrentry-dup-alert" ng-show="LastLRInfo != null">
+                                <div><b>Duplicate LR Found:</b> {{LastLRInfo.lrentryno}} ({{LastLRInfo.lrdate}})</div>
+                                <div>Inv: {{LastLRInfo.invoiceno}} · {{LastLRInfo.name}}</div>
+                            </div>
+                        </div>
+
+                        <!-- MIDDLE SECTION: Entry, Invoice, Quantities & Charges -->
+                        <div class="lrentry-section lrentry-section-middle">
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="required control-label">LR Entry Date</label>
+                                    <input type="text" class="form-control input-sm datepicker"
+                                           ng-disabled="disablelrentrydate"
+                                           datemodule="LREntry.lrentrydate" ng-model="LREntry.lrentrydate"
+                                           focusid="lrentrydate" focusonenter="invoiceno">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">LR Entry No</label>
+                                    <input type="text" class="form-control input-sm" placeholder="Auto"
+                                           ng-readonly="LREntry.id==0" ng-model="LREntry.lrentryno">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Invoice No</label>
+                                    <input type="text" class="form-control input-sm" placeholder="Invoice No"
+                                           ng-model="LREntry.invoiceno" focusonenter="invoicedate"
+                                           focusid="invoiceno" ng-change="GetLastLRInfo()">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Inv Date</label>
+                                    <input type="text" class="form-control input-sm datepicker"
+                                           datemodule="LREntry.invoicedate" ng-change="GetLastLRInfo()"
+                                           ng-model="LREntry.invoicedate" focusid="invoicedate" focusonenter="duedate">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Due Date</label>
+                                    <input type="text" class="form-control input-sm datepicker"
+                                           datemodule="LREntry.duedate" ng-model="LREntry.duedate"
+                                           focusid="duedate" focusonenter="paymentmode">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Pay Mode</label>
+                                    <select class="form-control input-sm" select2="Mode of Delivery"
+                                            ng-model="LREntry.paymentmode"
+                                            options="item.id as item.name for item in PayModes track by item.id"
+                                            focusid="paymentmode" focusonenter="slipno"></select>
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="control-label">PackageSlip No</label>
+                                    <input type="text" class="form-control input-sm" placeholder="Slip No"
+                                           ng-model="LREntry.slipno" focusonenter="slipdate" focusid="slipno">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Slip Date</label>
+                                    <input type="text" class="form-control input-sm datepicker"
+                                           datemodule="LREntry.slipdate" ng-model="LREntry.slipdate"
+                                           focusid="slipdate" focusonenter="hasfreightcharge">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-3">
+                                <div class="lrentry-field">
+                                    <label class="required control-label">No Of Bundles</label>
+                                    <input type="number" class="form-control input-sm" placeholder="0"
+                                           ng-model="LREntry.noofbundels" focusid="noofbundels" focusonenter="noofboxes">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="required control-label">No Of Boxes</label>
+                                    <input type="number" class="form-control input-sm" placeholder="0"
+                                           ng-model="LREntry.noofboxes" focusid="noofboxes" focusonenter="noofpieces">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="required control-label">No Of Pieces</label>
+                                    <input type="number" class="form-control input-sm" placeholder="0"
+                                           ng-model="LREntry.noofpieces" focusid="noofpieces" focusonenter="aweight">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-3">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Actual Wgt</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" placeholder="0.00"
+                                           ng-model="LREntry.weight" focusid="aweight" focusonenter="totalamount">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Charged Weight</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" placeholder="0.00"
+                                           ng-model="LREntry.chargeweight" focusid="cweight" focusonenter="lrentrydate">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Goods Value</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" placeholder="0.00"
+                                           ng-model="LREntry.totalamount" focusid="totalamount" focusonenter="cweight">
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-2">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Fright Charge</label>
+                                    <div class="lrentry-charge-box">
+                                        <input type="checkbox" class="icheckbox_minimal-blue"
+                                               ng-model="LREntry.hasfreightcharge" focusid="hasfreightcharge" focusonenter="frightcharge">
+                                        <input type="number" step="0.01" class="form-control input-sm numberbox" placeholder="0.00"
+                                               ng-model="LREntry.freightcharge" focusonenter="hasloadingcharge" focusid="frightcharge">
+                                    </div>
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Loading Charge</label>
+                                    <div class="lrentry-charge-box">
+                                        <input type="checkbox" class="icheckbox_minimal-blue"
+                                               ng-model="LREntry.hasloadingcharge" focusid="hasloadingcharge" focusonenter="loadingcharge">
+                                        <input type="number" step="0.01" class="form-control input-sm numberbox" placeholder="0.00"
+                                               ng-model="LREntry.loadingcharge" focusonenter="rackid" focusid="loadingcharge">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-3">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Bundle Rack</label>
+                                    <select class="form-control input-sm" select2="Rack"
+                                            ng-model="LREntry.bundlerackid"
+                                            options="item.id as item.name for item in BundleRacks track by item.id"
+                                            focusid="rackid" focusonenter="sectionid"></select>
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Section</label>
+                                    <select class="form-control input-sm" select2="Section"
+                                            ng-model="LREntry.lrsectionid"
+                                            options="item.id as item.name for item in Sections track by item.id"
+                                            focusid="sectionid" focusonenter="remarks"></select>
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Purchase Manager</label>
+                                    <select class="form-control input-sm" select2=""
+                                            ng-model="LREntry.purchasemanagerid"
+                                            options="item.id as item.name for item in Employee track by item.id"
+                                            focusid="purchasemanagerid" focusonenter="holdingperiod"></select>
+                                </div>
+                            </div>
+
+                            <div class="lrentry-row-3">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Holding Days</label>
+                                    <input type="number" class="form-control input-sm" placeholder="0"
+                                           ng-model="LREntry.stockholdingperiod" focusonenter="premargin" focusid="holdingperiod">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Additional Margin</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" placeholder="0"
+                                           ng-model="LREntry.premargin" focusonenter="noofbundels" focusid="premargin">
+                                </div>
+                                <div class="lrentry-field">
+                                    <label class="control-label">Remark</label>
+                                    <input type="text" class="form-control input-sm" placeholder="Remarks"
+                                           ng-model="LREntry.remarks" focusid="remarks">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- RIGHT SECTION: File Attachments -->
+                        <div class="lrentry-section lrentry-section-right">
+                            <div class="lrentry-section-header">
+                                <i class="fa fa-paperclip"></i> File Attachments
+                            </div>
+
+                            <div class="lrentry-field">
+                                <label class="required control-label">Type</label>
+                                <select class="form-control input-sm" select2="Type"
+                                        ng-model="Slide.title" focusid="typeid"
+                                        options="item.id as item.name for item in ImageTypes track by item.id"></select>
+                            </div>
+
+                            <!-- Standard Image / File Upload + Camera + ADD button -->
+                            <div class="lrentry-attach-controls" ng-hide="Slide.title == 'Import Excel' || Slide.title == 'Import Quanto Bill' || Slide.title == 'Import Quanto Excel' || Slide.title == 'Import LR' || Slide.title == 'LR Received'">
+                                <div class="lrentry-field">
+                                    <label class="required control-label">Images / Files</label>
+                                    <div class="lrentry-upload-row">
+                                        <button type="button" class="btn btn-default btn-sm"
+                                                ng-click="CaptureImage('IMAGE',Slide,'image')"
+                                                focusid="cameracapture" title="Capture Image">
+                                            <i class="fa fa-camera"></i>
+                                        </button>
+                                        <file-upload class="btn btn-default btn-sm file-upload lrentry-upload-btn"
+                                                     resize="true" max-width="1280" max-height="1280" preview="true"
+                                                     ng-model="Slide.image" filemodel="Slide.image"
+                                                     filetype="IMAGE" multiple="true">
+                                            <i class="fa fa-upload"></i> Upload Files
+                                        </file-upload>
+                                        <button type="button" class="btn btn-primary btn-sm lrentry-add-btn"
+                                                ng-click="AddSlide()">
+                                            <i class="fa fa-plus"></i> ADD
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="lrentry-staged-file" ng-show="Slide.filename">
+                                    <i class="fa fa-check-circle" style="color:#0284c7;"></i>
+                                    <span class="lrentry-staged-name">{{Slide.filename}}</span>
+                                </div>
+
+                                <div class="alert alert-danger lrentry-attach-error" ng-show="SlideFormError">
+                                    <i class="fa fa-exclamation-circle"></i> {{SlideFormError}}
+                                </div>
+                            </div>
+
+                            <!-- Import Quanto Excel -->
+                            <div class="lrentry-import-pane" ng-show="Slide.title == 'Import Quanto Excel'">
+                                <file-upload class="btn btn-success btn-xs file-upload" resize="true" max-width="1280" max-height="1280"
+                                             preview="true" filetype="DATA" ng-model="Slide.image" filemodel="Slide.image"
+                                             uri="File/UploadQuantoExcel/" onuploadcomplete="quantofileuploadedcomplete" multiple="false">
+                                    <i class="fa fa-upload"></i> <span>Browse Quanto Excel</span>
+                                </file-upload>
+                                <div ng-show="currentimportdata != null" class="lrentry-row-2" style="margin-top:6px;">
+                                    <label class="lrentry-inline-check"><input type="checkbox" ng-model="currentimportdata.autogeneratebarcode" /> Auto Barcode</label>
+                                    <label class="lrentry-inline-check"><input type="checkbox" ng-model="currentimportdata.supportuanno" /> UAN</label>
+                                    <div class="lrentry-field"><label class="control-label">Margin %</label><input type="text" class="form-control input-sm" ng-model="currentimportdata.marginpercentage"></div>
+                                    <div class="lrentry-field"><label class="control-label">Discount %</label><input type="text" class="form-control input-sm" ng-model="currentimportdata.discountpercentage"></div>
+                                </div>
+                            </div>
+
+                            <!-- Import LR -->
+                            <div class="lrentry-import-pane" ng-show="Slide.title == 'Import LR'">
+                                <label class="control-label">Upload LR Excel</label>
+                                <input type="file" accept=".xlsx,.xls" id="lrImportFile" class="form-control input-sm" />
+                                <div style="margin-top:6px;" ng-show="LRImportRows.length">
+                                    <button type="button" class="btn btn-primary btn-xs" ng-click="ImportSelectedLREntries()" ng-disabled="LRImporting">
+                                        <i class="fa fa-cloud-upload"></i> Import Selected ({{LRImportSelectedCount()}})
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- LR Received -->
+                            <div class="lrentry-import-pane" ng-show="Slide.title == 'LR Received'">
+                                <label class="control-label">Upload LR Received Excel</label>
+                                <input type="file" accept=".xlsx,.xls" id="lrReceivedFile" class="form-control input-sm" />
+                                <div style="margin-top:6px;" ng-show="LRReceivedRows.length">
+                                    <button type="button" class="btn btn-primary btn-xs" ng-click="UpdateSelectedLRStatus()" ng-disabled="LRReceivedUpdating">
+                                        <i class="fa fa-check"></i> Update LR Status ({{LRReceivedSelectedCount()}})
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Import Excel -->
+                            <div class="lrentry-import-pane" ng-show="Slide.title == 'Import Excel'">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Import Type</label>
+                                    <select class="form-control input-sm" select2="Import Type" ng-model="billimportid"
+                                            options="item.id as item.name for item in BillImports track by item.id"></select>
+                                </div>
+                                <div style="margin-top:6px;">
+                                    <file-upload class="btn btn-success btn-xs file-upload" resize="true" max-width="1280" max-height="1280"
+                                                 preview="true" ng-model="Slide.image" filemodel="Slide.image" filetype="DATA"
+                                                 uri="File/UploadBill/{{billimportid}}/" onuploadcomplete="fileuploadedcomplete" multiple="false">
+                                        <i class="fa fa-upload"></i> <span>Browse</span>
+                                    </file-upload>
+                                </div>
+                            </div>
+
+                            <!-- Import Quanto Bill -->
+                            <div class="lrentry-import-pane" ng-show="Slide.title == 'Import Quanto Bill'">
+                                <div class="lrentry-field">
+                                    <label class="control-label">Bill No</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control input-sm" ng-model="LREntry.quantobillno" onkeyenter="LoadQuantoBill()">
+                                        <span class="input-group-btn">
+                                            <button type="button" class="btn btn-success btn-sm" ng-click="LoadQuantoBill()">Load</button>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Attachments Table -->
+                            <div class="lrentry-attach-table-wrap" ng-hide="Slide.title == 'Import Excel' || Slide.title == 'Import Quanto Bill' || Slide.title == 'Import Quanto Excel' || Slide.title == 'Import LR' || Slide.title == 'LR Received'">
+                                <table class="courier-subtable" fixed-header="190px">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 68px;">Image / File</th>
+                                            <th>Image Type</th>
+                                            <th style="width: 72px; text-align: center;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr ng-repeat="item in LREntry.attachment">
+                                            <td>
+                                                <div style="display:flex; align-items:center; gap:6px;">
+                                                    <a href="{{item.image}}" target="_blank" ng-if="item.image && item.isImage">
+                                                        <img ng-src="{{item.image}}" style="height:30px;width:38px;object-fit:cover;border-radius:2px;border:1px solid #cbd5e1;" />
+                                                    </a>
+                                                    <a href="{{item.image}}" download="{{item.filename}}" ng-if="item.image && !item.isImage" style="font-size:15px; color:#0284c7;" title="{{item.filename}}">
+                                                        <i class="fa fa-file-text-o"></i>
+                                                    </a>
+                                                    <span ng-if="item.filename" class="lrentry-file-label" title="{{item.filename}}">{{item.filename}}</span>
+                                                </div>
+                                            </td>
+                                            <td>{{item.title}}</td>
+                                            <td style="text-align: center;">
+                                                <button type="button" class="btn-danger btn btn-xs btn-flat" ng-click="ManagesearchSlideItem('DeleteSlide',item)"
+                                                        data-widget="delete" data-toggle="tooltip" title="Delete">
+                                                    <i class="fa fa-trash" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button" class="btn-primary btn btn-xs btn-flat" ng-click="ManagesearchSlideItem('EditSlide',item)"
+                                                        data-widget="edit" data-toggle="tooltip" title="Edit" style="margin-left:3px;">
+                                                    <i class="fa fa-pencil"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        <tr ng-if="!LREntry.attachment || LREntry.attachment.length == 0">
+                                            <td colspan="3" class="courier-subtable-empty">No attachments added. Select Type, upload a file, and click ADD.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="lrentry-import-grid-wrap" ng-show="Slide.title == 'Import Excel' || Slide.title == 'Import Quanto Excel'">
+                                <div id="importgrid"></div>
+                            </div>
+
+                            <div ng-show="ErrorMessage" class="text-green" style="font-size:11.5px; font-weight:600;">
+                                {{ErrorMessage}}
+                            </div>
+                            <div ng-hide="true">
+                                <input type="text" ng-model="LREntry.issuedlrno">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search Box -->
+            <div class="box box-primary" id="searchBox" ng-show="ShowSearch">
+                <div class="box-body" style="padding: 10px 12px;">
+                    <div class="col-md-3">
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">LR No</label>
+                            <input type="text" class="form-control input-sm" placeholder="" onkeyenter="Search()" ng-model="SearchCondition.lrno">
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">Entry No</label>
+                            <input type="text" class="form-control input-sm" placeholder="" onkeyenter="Search()" ng-model="SearchCondition.lrentryno">
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">LR Date</label>
+                            <input type="text" daterange="SearchCondition.fromdate,SearchCondition.todate" onkeyenter="Search()" class="form-control input-sm">
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">Entry Date</label>
+                            <input type="text" daterange="SearchCondition.entryfromdate,SearchCondition.entrytodate" onkeyenter="Search()" class="form-control input-sm">
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">Supplier</label>
+                            <select class="form-control input-sm" select2="Supplier" ng-model="SearchCondition.supplierid"
+                                    onkeyenter="Search()" options="item.id as item.name for item in Suppliers track by item.id"></select>
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">Delivery Mode</label>
+                            <select class="form-control input-sm" select2="Mode of Delivery" ng-model="SearchCondition.modeofdelivery"
+                                    options="item.id as item.name for item in ModeofDelivery track by item.id"></select>
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">Transport</label>
+                            <select class="form-control input-sm" select2="Transport" ng-model="SearchCondition.transportid"
+                                    options="item.id as item.name for item in Transports track by item.id"></select>
+                        </div>
+                        <div class="lrentry-field" style="margin-bottom:6px;">
+                            <label class="control-label">City</label>
+                            <select class="form-control input-sm" select2="City" ng-model="SearchCondition.fromlocationid"
+                                    options="item.id as item.name for item in ReceivingLocations track by item.id"></select>
+                        </div>
+                    </div>
+                    <div class="col-md-9 no-padding">
+                        <div class="col-md-12 no-padding" id="gridContainer"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+
+<script type="text/ng-template" id="ImportItem">
+    <div class="ngdialog-message">
+        <div class="col-md-12 no-padding" style="background-color:white;">
+            <div class="form-group no-padding">
+                <table fixed-header="300px">
+                    <thead>
+                        <tr>
+                            <th style="width:150px">COLUMN</th>
+                            <th style="width:100px">MIGRATION</th>
+                            <th style="width:100px">DEFAULT</th>
+                            <th style="width:200px">COLUMN MAP</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in Columns">
+                            <td tablecell>{{item.display}}</td>
+                            <td><input type="checkbox" ng-model="item.migrate" /></td>
+                            <td><input type="text" style="width:100%" class="input-sm" ng-model="item.value" /></td>
+                            <td tablecell>
+                                <select class="input-sm form-control" select2="" style="width: 100%;"
+                                        ng-change="item.migrate = true"
+                                        options="item.id as item.name for item in ExcelColumns track by item.id" ng-model="item.excelcolunmn"></select>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-6">
+            <div class="input-group input-group-sm col-md-12">
+                <input type="text" class="input-sm form-control" ng-model="BillImportName" style="width: 100%;" />
+                <span class="input-group-btn" style="width:10px">
+                    <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="CreateBillImport()">
+                        <i class="glyphicon glyphicon-plus-sign"></i>
+                    </button>
+                </span>
+            </div>
+        </div>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Import</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>

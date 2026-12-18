@@ -1,0 +1,56 @@
+<div class="content-wrapper sr-ret-page">
+    <section class="content-header sr-ret-header">
+        <h1>
+            <a href back-button title="Back"><i class="fa fa-arrow-left"></i></a>
+            <span>SalesOfferReturn</span>
+        </h1>
+        <ol class="breadcrumb sr-ret-action-bar">
+            <li style="cursor:pointer" ng-click="New()"><a><i class="fa fa-file-o"></i>New</a></li>
+            <li class="sr-ret-sep">|</li>
+            <li style="cursor:pointer" ng-click="Save()"><a><i class="fa fa-save"></i>Save</a></li>
+            <li class="sr-ret-sep">|</li>
+            <li style="cursor:pointer" ng-click="Search()"><a><i class="fa fa-search"></i>Search</a></li>
+        </ol>
+    </section>
+
+    <section class="content sr-ret-body">
+        <div class="sr-ret-grid-wrap">
+            <div id="gridContainer"></div>
+        </div>
+    </section>
+
+    <script type="text/ng-template" id="SalesReturnEntryDialog">
+        <div style="padding: 14px 16px;">
+            <h4 style="margin: 0 0 12px 0; font-size: 14px; font-weight: 700; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px;">
+                POS Sales Return Entry
+            </h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px;">
+                <div>
+                    <label style="font-size: 11.5px; font-weight: 600; margin-bottom: 3px;">Entry No</label>
+                    <input type="text" class="form-control input-sm" ng-model="SalesReturnEntry.entryno" placeholder="Auto (e.g. SR-2627-0001)">
+                </div>
+                <div>
+                    <label style="font-size: 11.5px; font-weight: 600; margin-bottom: 3px;">Date</label>
+                    <input type="date" class="form-control input-sm" ng-model="SalesReturnEntry.returndate">
+                </div>
+                <div style="grid-column: 1 / -1;">
+                    <label style="font-size: 11.5px; font-weight: 600; margin-bottom: 3px;">Name / Particulars <span style="color:#dc2626">*</span></label>
+                    <input type="text" class="form-control input-sm" ng-model="SalesReturnEntry.particulars" placeholder="Customer name or return particulars" focusid="srparticulars">
+                </div>
+                <div>
+                    <label style="font-size: 11.5px; font-weight: 600; margin-bottom: 3px;">Amount <span style="color:#dc2626">*</span></label>
+                    <input type="number" step="0.01" class="form-control input-sm" ng-model="SalesReturnEntry.amount" placeholder="0.00">
+                </div>
+                <div>
+                    <label style="font-size: 11.5px; font-weight: 600; margin-bottom: 3px;">Status</label>
+                    <select class="form-control input-sm" ng-model="SalesReturnEntry.status" options="item.name as item.name for item in ReturnStatuses track by item.name"></select>
+                </div>
+            </div>
+            <div style="margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid #e2e8f0; padding-top: 10px;">
+                <button type="button" class="btn btn-default btn-xs" ng-click="CloseDialog()">Cancel</button>
+                <button type="button" class="btn btn-primary btn-xs" ng-click="Save()">Save Return</button>
+            </div>
+        </div>
+    </script>
+</div>
+

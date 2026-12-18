@@ -1,0 +1,185 @@
+<div class="content-wrapper">
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            AI Dashboard
+            <span class="ai-dashboard-trial-badge">Trial Period</span>
+        </h1>
+        <ol class="breadcrumb">
+            <li style="cursor:pointer" ng-click="RefreshQueueStatus()">
+                <a>
+                    <i class="fa fa-list"></i>
+                    Queue: {{QueueStatus.queue_count || 0}}/{{QueueStatus.max_queue || 5}}
+                    <span ng-show="QueueStatus.is_busy">(busy)</span>
+                </a>
+            </li>
+            <li style="cursor:pointer" ng-show="QueueStatus.queue_count > 0" ng-click="ClearQueue()">
+                <a><i class="fa fa-times"></i> Clear Queue</a>
+            </li>
+        </ol>
+    </section>
+    <section class="content">
+        <div class="row">
+            <div class="col-md-9">
+                <div class="box box-primary">
+                    <div class="box-header with-border">
+                        <h3 class="box-title">Ask Quanto AI</h3>
+                    </div>
+                    <div class="box-body">
+                        <div class="row" style="margin-top:5px;margin-left:5px;margin-right:5px">
+                            <textarea class="form-control" rows="3"
+                                      ng-model="Ask.question"
+                                      placeholder="e.g. Top 10 selling products this month / Compare today vs yesterday sales by product"
+                                      ng-keydown="OnQuestionKey($event)"></textarea>
+                        </div>
+                    </div>
+                    <div class="box-footer">
+                        <button type="button" class="btn btn-primary" ng-click="AskAI()" ng-disabled="Loading">
+                            <i class="fa fa-magic"></i> {{Loading ? 'Working...' : 'Ask'}}
+                        </button>
+                        <button type="button" class="btn btn-default" ng-click="ShowFilters = !ShowFilters" ng-disabled="Loading">
+                            <i class="fa" ng-class="ShowFilters ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                            {{ShowFilters ? 'Hide Filters' : 'Filters'}}
+                        </button>
+                        <button type="button" class="btn btn-success" ng-click="SaveResult()"
+                                ng-disabled="Loading || !Result || !Result.success">
+                            <i class="fa fa-save"></i> Save
+                        </button>
+                        <button type="button" class="btn btn-default" ng-click="ClearResult()" ng-disabled="Loading">Clear</button>
+                        <button type="button" class="btn btn-warning" ng-click="ClearQueue()"
+                                ng-show="QueueStatus.queue_count > 0" ng-disabled="ClearingQueue">
+                            <i class="fa fa-ban"></i> Clear Queue
+                        </button>
+
+                        <div class="row" ng-show="ShowFilters" style="margin-top:12px;">
+                            <div class="col-md-3">
+                                <label>From Date</label>
+                                <div class="input-group date">
+                                    <div class="input-group-addon">
+                                        <i class="fa fa-calendar"></i>
+                                    </div>
+                                    <input type="text" id="reservation" class="form-control pull-right input-sm"
+                                           datemodule="Ask.from_date" ng-model="Ask.from_date">
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <label>To Date</label>
+                                <div class="input-group date">
+                                    <div class="input-group-addon">
+                                        <i class="fa fa-calendar"></i>
+                                    </div>
+                                    <input type="text" class="form-control pull-right input-sm"
+                                           datemodule="Ask.to_date" ng-model="Ask.to_date">
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <label>Location</label>
+                                <select class="form-control input-sm" select2=""
+                                        style="width:100%;"
+                                        ng-model="Ask.location_id"
+                                        options="item.id as item.name for item in Locations track by item.id">
+                                    <option value="">All</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="box box-danger" ng-show="ErrorMessage">
+                    <div class="box-body">
+                        <strong>Error:</strong> {{ErrorMessage}}
+                    </div>
+                </div>
+
+                <div class="box box-success" ng-show="Result && Result.success">
+                    <div class="box-header with-border">
+                        <h3 class="box-title">{{Result.english_query || 'Result'}}</h3>
+                        <div class="box-tools pull-right" style="display:flex;align-items:center;gap:8px;">
+                            <select class="form-control input-sm"
+                                    style="width:140px;display:inline-block;height:28px;padding:2px 6px;"
+                                    ng-model="SelectedViewType"
+                                    ng-change="OnViewTypeChange()"
+                                    ng-options="t.id as t.name for t in ViewTypes">
+                            </select>
+                            <button type="button" class="btn btn-success btn-xs" ng-click="DownloadXlsx()" title="Download Excel">
+                                <i class="fa fa-file-excel-o"></i> XLSX
+                            </button>
+                            <button type="button" class="btn btn-info btn-xs"
+                                    ng-show="SelectedViewType !== 'table'"
+                                    ng-click="DownloadChartImage()" title="Download Chart Image">
+                                <i class="fa fa-download"></i> Image
+                            </button>
+                            <span class="label label-default">{{Result.row_count || 0}} rows</span>
+                        </div>
+                    </div>
+                    <div class="box-body">
+                        <div ng-show="SelectedViewType === 'table'">
+                            <div class="table-responsive" style="max-height:480px;overflow:auto">
+                                <table class="table table-bordered table-striped table-condensed" id="aiDashboardTable">
+                                    <thead>
+                                        <tr>
+                                            <th ng-repeat="col in Columns">{{col}}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr ng-repeat="row in Result.data">
+                                            <td ng-repeat="col in Columns">{{row[col]}}</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div ng-show="SelectedViewType !== 'table'" style="min-height:380px;position:relative;">
+                            <div ng-show="ChartHint" class="text-muted" style="margin-bottom:8px;">
+                                <i class="fa fa-info-circle"></i> {{ChartHint}}
+                            </div>
+                            <canvas id="aiDashboardChart" height="140"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-3">
+                <div class="box box-info">
+                    <div class="box-header with-border">
+                        <h3 class="box-title"><i class="fa fa-history"></i> Saved History</h3>
+                        <div class="box-tools pull-right">
+                            <button type="button" class="btn btn-box-tool" ng-click="LoadHistory()" title="Refresh">
+                                <i class="fa fa-refresh"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="box-body" style="padding:0;max-height:70vh;overflow:auto;">
+                        <div ng-show="!HistoryList || HistoryList.length === 0" class="text-muted" style="padding:12px;">
+                            No saved queries yet.
+                        </div>
+                        <ul class="nav nav-pills nav-stacked" style="margin:0;">
+                            <li ng-repeat="item in HistoryList"
+                                ng-class="{'active': SelectedHistoryId === item.id}"
+                                style="border-bottom:1px solid #eee;">
+                                <a href="" ng-click="OpenHistory(item)" style="padding:10px 12px;white-space:normal;">
+                                    <strong style="display:block;">{{item.name}}</strong>
+                                    <small class="text-muted" ng-show="item._preview">{{item._preview}}</small>
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+<style>
+    .ai-dashboard-trial-badge {
+        display: inline-block;
+        background: #222;
+        color: #fff;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 3px;
+        vertical-align: middle;
+        margin-left: 8px;
+        letter-spacing: 0.3px;
+    }
+</style>

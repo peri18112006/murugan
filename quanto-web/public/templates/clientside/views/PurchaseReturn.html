@@ -1,0 +1,533 @@
+<div class="content-wrapper pr-page">
+    <section class="content-header pr-header">
+        <h1 class="pr-page-title">
+            <a href back-button title="Back"><i class="fa fa-arrow-left"></i></a>
+            <span>Warehouse / Purchase Return</span>
+            <label ng-show="ErrorMessage" class="pr-error-msg" ng-class="ErrorStyle">({{ErrorMessage}})</label>
+        </h1>
+        <ol class="breadcrumb pr-action-bar">
+            <li ng-show="Navigation.create" ng-click="ClearItems()"><a><i class="fa fa-file"></i><span>New</span></a></li>
+            <li ng-show="Navigation.create" ng-hide="PurchaseReturn.mode==1">
+                <file-upload class="btn-xs file-upload pr-upload-btn"
+                             resize="true" max-width="1280" uri='File/UploadXLSX/{{UserInfo.OrganizationID}}/'
+                             max-height="1280" preview="false" ng-model="uploadfile"
+                             filemodel="uploadfile" onuploadcomplete="fileuploadedcomplete"
+                             filetype="DATA"
+                             multiple="false">
+                    <i class="fa fa-upload"></i><span>Upload</span>
+                </file-upload>
+            </li>
+            <li ng-show="Navigation.save" ng-disabled="SaveRequest" ng-click="Save()"><a><i class="fa fa-save"></i><span>Save</span></a></li>
+            <li ng-show="Navigation.delete && PurchaseReturn.id>0" ng-click="Delete()"><a><i class="fa fa-trash"></i><span>Delete</span></a></li>
+            <li ng-show="Navigation.save && PurchaseReturn.id && PurchaseReturn.id>0" ng-click="DownloadDebitNote()"><a><i class="fa fa-file-pdf-o"></i><span>Download</span></a></li>
+            <li ng-show="Navigation.save && PurchaseReturn.id && PurchaseReturn.id>0" ng-click="PrintDebitNote()"><a><i class="fa fa-print"></i><span>Print</span></a></li>
+            <li ng-show="Navigation.save && PurchaseReturn.id && PurchaseReturn.id>0" ng-click="UpdateTransports(PurchaseReturn)"><a><i class="fa fa-envelope-o"></i><span>LR Info</span></a></li>
+            <li ng-show="Navigation.search" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i><span>Search</span></a></li>
+            <li ng-show="Navigation.edit" ng-click="SwitchPanel();Navigation.SetMode('EDIT')"><a><i class="fa fa-backward"></i><span>Back</span></a></li>
+            <li ng-show="Navigation.searchentity && SearchResult.length>0" ng-click="exporttoExcel(sgrid,'purchasereturn', 'purchasereturn')"><a><i class="fa fa-download"></i><span>Export</span></a></li>
+            <li ng-show="Navigation.searchentity && supportapproval && intray_pur_prt && selectedcount>0" ng-click="ChangeStatus(true)"><a><i class="fa fa-user-plus"></i><span>Approve ({{selectedcount}})</span></a></li>
+            <li ng-show="Navigation.searchentity && supportapproval && intray_pur_prt && selectedcount>0" ng-click="ChangeStatus(false)"><a><i class="fa fa-user-times"></i><span>Reject ({{selectedcount}})</span></a></li>
+            <li ng-show="Navigation.searchentity" ng-click="Search()"><a><i class="fa fa-search-plus"></i><span>Search</span></a></li>
+        </ol>
+    </section>
+
+    <section class="content pr-content">
+        <div class="pr-main-box">
+            <!-- Entry Form + Product Grid + Bottom Summary (Image 1 Layout at 1825x803) -->
+            <div class="pr-entry-shell" ng-hide="ShowSearch">
+                <!-- Left ~25.5% Form Panel -->
+                <div class="pr-left-panel">
+                    <div class="pr-form-rows">
+                        <div class="pr-field-row">
+                            <label class="control-label">Type</label>
+                            <select class="form-control input-sm" select2="" options="item.id as item.name for item in RetrunType track by item.id"
+                                    ng-model="PurchaseReturn.returntype" focusid="type" focusonenter="date"></select>
+                        </div>
+
+                        <div class="pr-field-row">
+                            <label class="control-label">Debit Note#</label>
+                            <input type="text" class="form-control input-sm pr-ro-input" ng-readonly="true"
+                                   ng-model="PurchaseReturn.returnno" focusid="returnno">
+                        </div>
+
+                        <div class="pr-field-row">
+                            <label class="control-label">Date</label>
+                            <div class="input-group input-group-sm date">
+                                <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                                <input type="text" class="form-control input-sm" datemodule="PurchaseReturn.returndate"
+                                       ng-model="PurchaseReturn.returndate" focusid="returndate" focusonenter="mode">
+                            </div>
+                        </div>
+
+                        <div class="pr-field-row">
+                            <label class="control-label">Mode</label>
+                            <select class="form-control input-sm" select2="" options="item.id as item.name for item in Modes track by item.id"
+                                    ng-model="PurchaseReturn.mode" focusid="mode" focusonenter="location"></select>
+                        </div>
+
+                        <div class="pr-field-row">
+                            <label class="control-label">Stock Location</label>
+                            <select class="form-control input-sm" select2="" ng-change="LocationChanged()"
+                                    options="item.id as item.name for item in Locations track by item.id"
+                                    ng-model="PurchaseReturn.locationid" focusid="location" focusonenter="company"></select>
+                        </div>
+
+                        <div class="pr-field-row">
+                            <label class="control-label">Company</label>
+                            <select class="form-control input-sm" select2=""
+                                    options="item.id as item.name for item in Company track by item.id"
+                                    ng-model="PurchaseReturn.companyid" focusid="company"></select>
+                        </div>
+
+                        <div class="pr-field-row">
+                            <label class="control-label">BAR CODE</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" class="form-control input-sm" onkeyenter="SearchItems()"
+                                       placeholder="Barcode" ng-model="SearchInvoiceCondition.barcode" focusid="barcode">
+                                <span class="input-group-btn">
+                                    <button type="button" class="btn btn-info btn-sm pr-search-btn" ng-click="SearchItems()">Search</button>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Left Bordered Supplier / Interstate Qty List -->
+                    <div class="pr-supplier-box">
+                        <table class="pr-supplier-table">
+                            <thead>
+                                <tr>
+                                    <th>Supplier</th>
+                                    <th style="width: 110px; text-align: right;">Interstate Qty</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr ng-repeat="item in PurchaseReturn.Lrinvoicereturngroups">
+                                    <td>{{item.suppliername}}</td>
+                                    <td style="text-align: right;">
+                                        <span>{{item.isinterstatesale ? 'Yes' : 'No'}} / {{item.qty}}</span>
+                                        <button type="button" class="btn btn-link btn-xs pr-grp-del" ng-click="DeleteGroup(item)" title="Remove Supplier Group">
+                                            <i class="fa fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right ~74.5% Panel: Product Grid + Bottom Totals/Charges -->
+                <div class="pr-right-panel">
+                    <div class="pr-grid-wrap">
+                        <div id="gridContaineritems"></div>
+                    </div>
+
+                    <div class="pr-summary-row">
+                        <!-- Left summary group -->
+                        <div class="pr-sum-col">
+                            <div class="pr-sum-field">
+                                <label class="control-label">Bundles</label>
+                                <input type="text" class="form-control input-sm" ng-model="PurchaseReturn.bundles" focusid="noofbundels" focusonenter="freight">
+                            </div>
+                            <div class="pr-sum-field">
+                                <label class="control-label">Freight Mode</label>
+                                <select class="form-control input-sm" select2='Transport' ng-change="CalculateTotal(true)"
+                                        ng-model="PurchaseReturn.freight" options="item.id as item.name for item in FreightList track by item.id"
+                                        focusid="freight" focusonenter="freighttaxid"></select>
+                            </div>
+                            <div class="pr-sum-field">
+                                <label class="control-label">Freight</label>
+                                <div class="pr-paired-inputs">
+                                    <select class="form-control input-sm" select2='Tax%' ng-change="CalculateTotal(true)"
+                                            ng-model="PurchaseReturn.freighttaxid" options="item.id as item.name for item in PurchaseTax track by item.id"
+                                            focusid="freighttaxid" focusonenter="freightcall"></select>
+                                    <input type="text" class="form-control input-sm text-right" ng-model="PurchaseReturn.freightamt"
+                                           ng-change="CalculateTotal(true)" focusid="freightcall" focusonenter="packingcharge">
+                                </div>
+                            </div>
+                            <div class="pr-sum-field">
+                                <label class="control-label">Packing Charges</label>
+                                <input type="text" class="form-control input-sm text-right" ng-model="PurchaseReturn.packingcharge"
+                                       ng-change="CalculateTotal(true)" focusid="packingcharge" focusonenter="remarks">
+                            </div>
+                            <div class="pr-sum-field">
+                                <label class="control-label">Remarks</label>
+                                <input type="text" class="form-control input-sm" ng-model="PurchaseReturn.remarks"
+                                       focusid="remarks" focusonenter="transportid">
+                            </div>
+                        </div>
+
+                        <!-- Middle summary group (Calculated amounts) -->
+                        <div class="pr-sum-col pr-sum-amounts">
+                            <div class="pr-amt-row">
+                                <label class="control-label">Amount</label>
+                                <span class="pr-amt-val">{{PurchaseReturn.amount | number:2}}</span>
+                            </div>
+                            <div class="pr-amt-row">
+                                <label class="control-label">Discount</label>
+                                <span class="pr-amt-val">{{PurchaseReturn.discount | number:2}}</span>
+                            </div>
+                            <div class="pr-amt-row">
+                                <label class="control-label">Gross</label>
+                                <span class="pr-amt-val">{{PurchaseReturn.amount-PurchaseReturn.discount | number:2}}</span>
+                            </div>
+                            <div class="pr-amt-row">
+                                <label class="control-label">Tax</label>
+                                <span class="pr-amt-val">{{PurchaseReturn.tax | number:2}}</span>
+                            </div>
+                            <div class="pr-amt-row">
+                                <label class="control-label">Freight Tax</label>
+                                <span class="pr-amt-val">{{PurchaseReturn.freighttaxamt | number:2}}</span>
+                            </div>
+                            <div class="pr-amt-row pr-amt-total">
+                                <label class="control-label">Total</label>
+                                <span class="pr-amt-val pr-total-orange">{{PurchaseReturn.total | number:2}}</span>
+                            </div>
+                        </div>
+
+                        <!-- Right summary group -->
+                        <div class="pr-sum-col">
+                            <div class="pr-amt-row">
+                                <label class="control-label">Total Qty</label>
+                                <span class="pr-amt-val pr-total-green">{{PurchaseReturn.qty | number:2}}</span>
+                            </div>
+                            <div class="pr-amt-row">
+                                <label class="control-label">Total Piece</label>
+                                <span class="pr-amt-val pr-total-green">{{PurchaseReturn.piece | number:2}}</span>
+                            </div>
+                            <div class="pr-sum-field">
+                                <label class="control-label">Transport</label>
+                                <select class="form-control input-sm" select2='Transport' ng-model="PurchaseReturn.transportid"
+                                        options="item.id as item.name for item in Transports track by item.id"
+                                        focusid="transportid" focusonenter="lrno"></select>
+                            </div>
+                            <div class="pr-sum-field">
+                                <label class="control-label">LRNo / Date</label>
+                                <div class="pr-paired-inputs">
+                                    <input type="text" class="form-control input-sm" ng-model="PurchaseReturn.lrno"
+                                           focusid="lrno" focusonenter="lrdate">
+                                    <input type="text" class="form-control input-sm" datemodule="PurchaseReturn.lrdate"
+                                           ng-model="PurchaseReturn.lrdate" focusid="lrdate">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="box-body" ng-show="ShowSearch">
+                <div class="col-md-12">
+                    <div class="col-md-2 no-padding">
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="control-label no-padding">Company</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2="" style="width: 100%;"
+                                        options="item.id as item.name for item in Company track by item.id"
+                                        ng-model="SearchCondition.companyid" focusid="company1" focusonenter="supplier1"></select>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="control-label no-padding">Supplier</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2="" style="width: 100%;" options="item.id as item.name for item in Suppliers track by item.id" ng-model="SearchCondition.supplierid" focusid="supplier1" focusonenter="returndate"></select>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Return Date</label>
+                            <div class="no-padding">
+                                <div class="input-group date">
+                                    <div class="input-group-addon">
+                                        <i class="fa fa-calendar"></i>
+                                    </div>
+                                    <input type="text" class="form-control input-sm" style="width:100%" daterange="SearchCondition.fromreturndate,SearchCondition.toreturndate" focusid="returndate" focusonenter="location1">
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Location</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2="" style="width: 100%;"
+                                        options="item.id as item.name for item in Locations track by item.id" ng-model="SearchCondition.locationid" focusid="location1" focusonenter="returnno1"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Return No</label>
+                            <div class="no-padding">
+                                <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SearchCondition.returnno" focusid="returnno1" onkeyenter="Search()">
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">LR Entry No</label>
+                            <div class="no-padding">
+                                <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SearchCondition.lrentryno" onkeyenter="Search()">
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Invoice No</label>
+                            <div class="no-padding">
+                                <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SearchCondition.invoiceno" onkeyenter="Search()">
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Barcode</label>
+                            <div class="no-padding">
+                                <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SearchCondition.barcode" onkeyenter="Search()">
+                            </div>
+
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="control-label no-padding">Type</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2="" style="width: 100%;" options="item.id as item.name for item in RetrunType track by item.id" focusid="type"
+                                        ng-model="SearchCondition.returntype"></select>
+                            </div>
+                        </div>
+
+                    </div>
+                    <div class="col-md-10" style="padding-left:25px;padding-right:0px">
+                        <div class="col-md-12 no-padding" id="gridContainer">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+</div>
+
+
+<script type="text/ng-template" id="UpdateLRInfo">
+    <div class="ngdialog-message">
+        <div class="col-md-12">
+
+            <div class="col-md-9">
+
+                <div class="row row-padbot-15">
+                    <label for="inputEmail3" class="col-md-4 control-label">LR No / Date</label>
+                    <div class="col-sm-8 col-md-8">
+                        <div class="col-md-6 no-padding">
+                            <input type="text" class="form-control input-sm" placeholder="LR No" focusid="lrno" focusonenter="lrdate"
+                                   ng-model="PurchaseReturn.lrno">
+                        </div>
+                        <div class="col-md-6 no-padding">
+                            <input type="text" class="form-control input-sm pull-right"
+                                   focusid="lrdate" focusonenter="transportid" datemodule="PurchaseReturn.lrdate"
+                                   ng-model="PurchaseReturn.lrdate" id="datepicker">
+
+                        </div>
+                    </div>
+                </div>
+
+
+
+                <div class="row row-padbot-15">
+                    <label class="control-label col-md-4">Transport</label>
+                    <div class="col-sm-8 col-md-8">
+                        <select class="form-control" select2='Transport' style="width:100%;" ng-model="PurchaseReturn.transportid"
+                                ng-change="TransportChanged()"
+                                options="item.id as item.name for item in Transports track by item.id"
+                                focusid="transportid" focusonenter="cityid"></select>
+                    </div>
+
+                </div>
+
+                <div class="row row-padbot-15">
+                    <label for="inputEmail3" class="col-md-4 control-label">City</label>
+                    <div class="col-sm-8 col-md-8">
+                        <select class="form-control input-sm" style="width: 100%;" select2=""
+                                options="report.id as report.name for report in Cities track by report.id"
+                                focusid="cityid" focusonenter="packedby"
+                                ng-model="PurchaseReturn.tolocationid"></select>
+                    </div>
+                </div>
+
+
+
+                <div class="row row-padbot-15">
+                    <label for="inputEmail3" class="col-md-4 control-label">Packed By</label>
+                    <div class="col-sm-8 col-md-8">
+                        <select class="form-control input-sm" style="width: 100%;" select2=""
+                                options="report.id as report.name for report in Employ track by report.id"
+                                focusid="packedby" focusonenter="einvoiceno"
+                                ng-model="PurchaseReturn.packedby"></select>
+                    </div>
+                </div>
+
+
+                <div class="row row-padbot-15">
+                    <div class="col-sm-4 col-md-4" ng-hide="PurchaseReturn.einvoice && PurchaseReturn.einvoice != null && PurchaseReturn.einvoice != ''">
+                        &nbsp;&nbsp;&nbsp;&nbsp;E-Invoice
+                        <input type="checkbox" style="position:absolute;top:0px;left:15px" ng-model="editeinvoice" />
+                        <div class="pull-right" ng-show="editeinvoice">
+                            HSN 4 Digit
+                            <input type="checkbox" ng-model="PurchaseReturn.hsn4digit" />
+                        </div>
+                    </div>
+                    <div class="col-sm-4 col-md-4" ng-show="PurchaseReturn.einvoice && PurchaseReturn.einvoice != null && PurchaseReturn.einvoice != ''">
+                        E-Invoice Generated
+                    </div>
+                    <div class="col-sm-8 col-md-8">
+                        <input type="text" class="form-control input-sm" placeholder="E-Invoice"
+                               ng-model="PurchaseReturn.einvoice" ng-readonly="true">
+                    </div>
+                </div>
+
+                <div class="row row-padbot-15">
+                    <div class="col-sm-4 col-md-4" ng-hide="PurchaseReturn.eway && PurchaseReturn.eway != null && PurchaseReturn.eway != ''">
+                        &nbsp;&nbsp;&nbsp;&nbsp;E-Way
+                        <input type="checkbox" style="position:absolute;top:0px;left:15px" ng-model="editeway" />
+                    </div>
+                    <div class="col-sm-4 col-md-4" ng-show="PurchaseReturn.eway && PurchaseReturn.eway != null && PurchaseReturn.eway != ''">
+                        E-Way Generated
+                    </div>
+                    <div class="col-sm-8 col-md-8">
+                        <input type="text" class="form-control input-sm" placeholder="EWay No"
+                               ng-model="PurchaseReturn.eway" ng-readonly="true">
+                    </div>
+                </div>
+
+                <div class="row row-padbot-15">
+                    <label for="inputEmail3" class="col-md-4 control-label">Vehicle No</label>
+                    <div class="col-sm-8 col-md-8">
+                        <input type="text" class="form-control input-sm" placeholder="Vehicle No"
+                               ng-model="PurchaseReturn.vehicleno">
+                    </div>
+                </div>
+
+                <div class="row row-padbot-15">
+                    <label for="inputEmail3" class="col-md-4 control-label">Mode/Distance</label>
+                    <div class="col-sm-6 col-md-6">
+                        <div class="col-md-6 no-padding">
+                            <select class="form-control input-sm" style="width: 100%;" select2=""
+                                    options="report.id as report.name for report in TransportModes track by report.id"
+                                    focusid="packedby" focusonenter="einvoiceno"
+                                    ng-model="PurchaseReturn.modeofdelivery"></select>
+                        </div>
+                        <div class="col-md-6 no-padding">
+                            <input type="checkbox" class="icheckbox_flat-green" ng-model="ShowDistance" style="position:absolute;left:5px;top:2px" />
+                            <input type="text" style="padding-left:30px"
+                                   class="form-control input-sm" placeholder="Distance"
+                                   ng-model="PurchaseReturn.distance"
+                                   ng-readonly="!ShowDistance">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row row-padbot-15">
+
+                    <label class="col-md-4 control-label">Remarks</label>
+
+                    <div class="col-sm-8 col-md-8">
+                        <input method="text" class="form-control input-sm" style="width: 100%;"
+                               ng-model="PurchaseReturn.remarks" focusid="remarks" focusonenter="lrno">
+                    </div>
+                </div>
+
+
+            </div>
+
+            <div class="col-md-3">
+
+                <div class="col-md-12 no-padding" style="height:350px;width:190px;overflow-x:hidden;overflow-y:auto;margin:0px;padding:0px">
+                    <div style="height:200px;width:190px;float:left" ng-repeat="item in imagelist">
+
+                        <div style="height:16px;width:16px;position:relative;left:150px;top:5px;">
+                            <i ng-click="RemoveImage(item)"
+                               style="font-size:larger;color:orangered" class="fa fa-close"></i>
+                        </div>
+                        <a target="_blank" href="File/Show/{{UserInfo.OrganizationID}}/{{item}}">
+                            <img style="height:150px;width:150px" ng-src="File/Show/{{UserInfo.OrganizationID}}/{{item}}" />
+                        </a>
+                    </div>
+                </div>
+
+                <!--<div class="col-md-12" ng-show="entity.billimg">
+        <img ng-src="entity.billimg" style="width:100%;height:100%" />
+    </div>-->
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-8">
+            <div class="col-md-7 no-padding">
+                <button class="btn btn-danger btn-rad btn-trans btn-xs" ng-click="ChangeSupplier()">
+                    <i class="fa fa-close"></i>Business
+                </button>
+                <button class="btn btn-primary btn-rad btn-trans btn-xs"
+                        ng-show="editeinvoice && editeway"
+                        ng-click="GenerateEInvoice('INVEW')">
+                    <i class="fa fa-file-text-o"></i>Eway&amp;Invoice
+                </button>
+                <button class="btn btn-primary btn-rad btn-trans btn-xs"
+                        ng-show="editeinvoice && !editeway"
+                        ng-click="GenerateEInvoice('INV')">
+                    <i class="fa fa-file-text-o"></i>E-Invoice
+                </button>
+                <button class="btn btn-primary btn-rad btn-trans btn-xs"
+                        ng-show="!editeinvoice && editeway && PurchaseReturn.einvoice && PurchaseReturn.einvoice != null && PurchaseReturn.einvoice != ''"
+                        ng-click="GenerateEInvoice('EWIRN')">
+                    <i class="fa fa-file-text-o"></i>E-Way
+                </button>
+                <button class="btn btn-primary btn-rad btn-trans btn-xs"
+                        ng-show="!editeinvoice && editeway && (PurchaseReturn.einvoice == undefined || PurchaseReturn.einvoice == null || PurchaseReturn.einvoice == '')"
+                        ng-click="GenerateEWay('EW')">
+                    <i class="fa fa-file-text-o"></i>E-Way
+                </button>
+            </div>
+            <div class="col-md-5 no-padding">
+                <button class="btn btn-success btn-rad btn-trans btn-xs"
+                        style="position:absolute;left:0px"
+                        ng-click="CaptureImage('IMAGE',PurchaseReturn,'billimg')">
+                    <i class="fa fa-camera"></i>
+                </button>
+                <div class="col-md-12" style="padding-right:0px;padding-left:20px">
+                    <div class="col-md-6">
+                        <file-upload class="btn btn-success btn-rad btn-trans btn-xs file-upload"
+                                     resize="true" max-width="1280"
+                                     max-height="1280" preview="true"
+                                     ng-model="billimg"
+                                     filemodel="billimg"
+                                     filetype="IMAGE"
+                                     onuploadcomplete="BillImageChanged"
+                                     multiple="false">
+                            <i class="fa fa-upload"></i>
+                            <span>Upload Bill</span>
+                        </file-upload>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Cancel</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" ng-click="Update()">Update</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="SelectDiscountInvoice">
+    <h4 style="font-size:medium;margin-top:0">Apply Discount</h4>
+    <div class="ngdialog-message">
+        <div class="form-group">
+            <label class="control-label">Invoice No</label>
+            <select class="form-control" select2="" ng-model="SelectedDiscountInvoice"
+                    options="item.id as item.name for item in DiscountInvoices track by item.id"></select>
+        </div>
+        <p class="text-muted" style="margin-top:8px">Discount will be applied only to items of the selected invoice.</p>
+    </div>
+    <div class="ngdialog-buttons" style="text-align:right">
+        <button type="button" class="ngdialog-button" ng-click="closeThisDialog()">Cancel</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="ConfirmInvoice()">Apply</button>
+    </div>
+</script>

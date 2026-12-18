@@ -1,0 +1,462 @@
+<div class="content-wrapper">
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Store / Job Work Order
+        </h1>
+        <ol class="breadcrumb">
+            <li style="cursor:pointer" ng-show="UserInfo.p_STOREJOBWORKGRN.view && Jobwork.id>0" ng-click="CreateJobGRN(Jobwork.id)"><a><i class="fa fa-arrow-down"></i>JobWork GRN</a></li>
+            <li ng-show="Navigation.create" style="cursor:pointer" ng-click="New()"><a><i class="fa fa-file"></i>New</a></li>
+            <li ng-show="Navigation.save" ng-disabled="SaveRequest" style="cursor:pointer" ng-click="Save()"><a><i class="fa fa-save"></i>Save</a></li>
+            <li ng-show="Navigation.delete" style="cursor:pointer" ng-click=""><a><i class="fa fa-trash"></i>Delete</a></li>
+            <li ng-show="Navigation.save && Jobwork.id>0 && UserInfo.p_STOREJOBWORK.print" style="cursor:pointer" ng-click="Print(Jobwork.id)"><a><i class="fa fa-print"></i>Print</a></li>
+            <li ng-show="Navigation.search" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i>Search</a></li>
+            <li ng-show="Navigation.edit" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('EDIT')"><a><i class="fa fa-backward"></i>Back</a></li>
+
+
+            <li ng-show="Navigation.searchentity && SearchResult.length>0" style="cursor:pointer" 
+                ng-click="exporttoExcel('#debitnote','Debit Notes Report')"><a><i class="fa fa-download"></i>Export</a></li>
+
+
+            <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="Search()"><a><i class="fa fas fa-search-plus"></i>Search</a></li>
+        </ol>
+
+
+    </section>
+    <section class="content">
+        <div class="box box-success">
+            <div class="box-body" ng-hide="ShowSearch">
+                <div class="col-md-12">
+                    <div class="col-md-3 no-padding">
+
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Work Order No</label>
+                                <div class="col-md-8">
+                                    <input type="text" name="name" class="form-control input-sm" ng-readonly="true" id="inputEmail3" placeholder="" ng-model="Jobwork.invoiceno">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Date</label>
+                                <div class="col-md-8">
+                                    <div class="input-group date">
+                                        <div class="input-group-addon">
+                                            <i class="fa fa-calendar"></i>
+                                        </div>
+                                        <input type="text" id="reservation" class="form-control pull-right input-sm"
+                                               datemodule="Jobwork.invoicedate" ng-model="Jobwork.invoicedate"
+                                               focusid="first" focusonenter="locationid">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Stock Location</label>
+                                <div class="col-md-8">
+                                    <select class="form-control" select2=""
+                                            style="width: 100%;"
+                                            ng-change="LocationChanged()"
+                                            id="stocklocation"
+                                            options="item.id as item.name for item in Locations track by item.id"
+                                            ng-model="Jobwork.locationid" focusid="locationid" focusonenter="company"></select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Company</label>
+                                <div class="col-md-8">
+                                    <select class="form-control" select2="" style="width: 100%;"
+                                            id="company"
+                                            options="item.id as item.name for item in Company track by item.id"
+                                            ng-model="Jobwork.companyid" focusid="company" focusonenter="supplier"></select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Job Worker</label>
+                                <div class="col-md-8">
+                                    <select class="form-control" select2="" style="width: 100%;"
+                                            options="item.id as item.name for item in Suppliers track by item.id"
+                                            ng-change="FilterSupplierCompany()"
+                                            ng-model="Jobwork.supplierid"
+                                            focusid="supplier"
+                                            id="supplier"
+                                            focusonenter="isinterstatesale"></select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15"
+                             ng-style="TaxStyle"
+                             ng-show="Jobwork.current_billvalue && Jobwork.current_billvalue>0">
+                            <div class="form-group">
+                                <label class="control-label col-sm-4 col-md-4">Billed Value</label>
+                                <div class="col-md-8">
+                                    <b> {{Jobwork.current_billvalue}}</b>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-style="TaxStyle">
+                            <div class="form-group">
+                                <label class="control-label col-sm-4 col-md-4">Interstate</label>
+                                <div class="col-sm-8 col-md-8">
+                                    <input type="checkbox" class="flat-red"
+                                           focusid="isinterstatesale" focusonenter="jobchargeid"
+                                           ng-model="Jobwork.isinterstatesale">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15" ng-style="TaxStyle">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Job</label>
+                                <div class="col-md-8">
+                                    <select class="form-control" select2="" style="width: 100%;"
+                                            id="jobwork"
+                                            options="item.id as item.name for item in JobChargeList track by item.id"
+                                            ng-model="Jobwork.jobchargeid" focusid="jobchargeid" focusonenter="jobcharge"
+                                            ng-change="ChargeChanged()"></select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-style="TaxStyle">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Job Charge</label>
+                                <div class="col-md-8">
+                                    <input type="text" class="form-control input-sm"
+                                           focusid="jobcharge" focusonenter="barcode"
+                                           ng-model="Jobwork.jobcharge" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-style="TaxStyle">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Tax</label>
+                                <div class="col-md-8">
+                                    <select class="form-control" select2="" style="width: 100%;"
+                                            options="item.id as item.name for item in TaxList track by item.id"
+                                            ng-model="Jobwork.taxid" focusid="jobtax"
+                                            id="tax"
+                                            ng-change="TaxChanged()" focusonenter="expecteddate"></select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Exp.Date</label>
+                                <div class="col-md-8">
+                                    <div class="input-group date">
+                                        <div class="input-group-addon">
+                                            <i class="fa fa-calendar"></i>
+                                        </div>
+                                        <input type="text" id="reservation" class="form-control pull-right input-sm"
+                                               datemodule="Jobwork.expecteddate" ng-model="Jobwork.expecteddate"
+                                               focusid="expecteddate" focusonenter="barcode">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Remark</label>
+                                <div class="col-md-8">
+                                    <input type="text" name="name" class="form-control input-sm" id="remarkid" placeholder="" ng-model="Jobwork.remarks">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15" style="margin-top:20px">
+                            <div class="form-group">
+                                <label for="inputEmail3" style="font-size:medium" class="col-md-8 control-label">Qty</label>
+
+                                <label for="inputEmail3" class="col-md-4 control-label" ng-class="ErrorStyle">
+                                    <span class="pull-right" style="color:brown;font-size:medium;vertical-align:top;">{{Jobwork.qty}}</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" style="font-size:medium" class="col-md-8 control-label">Expected</label>
+
+                                <label for="inputEmail3" class="col-md-4 control-label" ng-class="ErrorStyle">
+                                    <span class="pull-right" style="color:brown;font-size:medium;vertical-align:top;">{{Jobwork.oqty}}</span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" style="font-size:medium" class="col-md-8 control-label">Gross</label>
+                                <label for="inputEmail3" class="col-md-4 control-label" ng-class="ErrorStyle">
+                                    <span class="pull-right" style="color:brown;font-size:medium;vertical-align:top;">{{Jobwork.grossamount}}</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-style="TaxStyle">
+                            <div class="form-group">
+                                <label for="inputEmail3" style="font-size:medium" class="col-md-8 control-label">Tax</label>
+
+                                <label for="inputEmail3" class="col-md-4 control-label" ng-class="ErrorStyle">
+                                    <span class="pull-right" style="color:brown;font-size:medium;vertical-align:top;">{{Jobwork.taxamount}}</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" style="font-size:medium" class="col-md-8 control-label">Total</label>
+
+                                <label for="inputEmail3" class="col-md-4 control-label" ng-class="ErrorStyle">
+                                    <span class="pull-right" style="color:brown;font-size:medium;vertical-align:top;">{{Jobwork.totalamount}}</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label text-green" ng-class="ErrorStyle">{{ErrorMessage}}</label>
+                            </div>
+                        </div>
+
+                      
+                    </div>
+                    <div class="col-md-9" style="padding-left:5px;padding-right:0px">
+                        <div class="col-md-4 no-padding">
+                            <div class="col-md-6 no-padding">
+                                <label>Barcode</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="name" style="width:100%" class="form-control no-padding input-sm" placeholder="Barcode"
+                                           ng-model="Jobwork.barcode" onkeyenter="SearchStock()" focusid="barcode">
+                                    <span class="input-group-btn">
+                                        <button type="button" class="btn btn-info btn-flat" ng-click="SearchStock()">Go!</button>
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6" style="padding-left:1px;padding-right:1px">
+                                <label>Product</label>
+                                <div class="col-md-12 no-padding">
+                                    <input type="text" name="name" style="width:100%" class="form-control no-padding input-sm" placeholder="Product" ng-model="OrderList.productname" onkeyenter="SearchStock()" ng-readonly="true">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-8 no-padding">
+                            <div class="col-md-12 no-padding">
+                                <div class="col-md-3 no-padding">
+                                    <label>Cost Price / Stock</label>
+                                    <div class="col-md-12 no-padding">
+                                        <div class="col-md-6 no-padding">
+                                            <input type="text" name="name" style="width:100%"
+                                                   class="form-control no-padding input-sm" ng-model="OrderList.materialsalevalue" ng-readonly="true">
+                                        </div>
+
+                                        <div class="col-md-6 no-padding">
+                                            <input type="text" name="name" style="width:100%" class="form-control no-padding input-sm" ng-model="OrderList.stockqty" ng-readonly="true">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3 no-padding">
+                                    <label>Receiving Product</label>
+                                    <select class="form-control" select2="" style="width: 100%;"
+                                            options="item.id as item.name for item in ProductList track by item.id"
+                                            ng-model="OrderList.outproductid" focusid="outproductid"
+                                            id="receivingproduct"
+                                            focusonenter="qty"></select>
+
+                                </div>
+
+                                <div class="col-md-4 no-padding">
+                                    <div class="col-md-6 no-padding">
+                                        <label>Issue QTY</label>
+                                        <input type="text" class="input-sm form-control" style="width: 100%;"
+                                               placeholder="Qty"
+                                               focusid="qty" focusonenter="oqty" ng-model="OrderList.iqty"
+                                               ng-change="OrderList.oqty = OrderList.iqty;QtyChaged()"
+                                               selectAllOnFocus="true">
+                                    </div>
+                                    <div class="col-md-6 no-padding">
+                                        <label>Recd. QTY</label>
+                                        <input type="text" class="input-sm form-control" style="width: 100%;"
+                                               placeholder="Qty" focusonenter="finalprice"
+                                               focusid="oqty" ng-model="OrderList.oqty"
+                                               ng-change="QtyChaged()"
+                                               selectAllOnFocus="true">
+                                    </div>
+                                </div>
+                                <div class="col-md-2" style="padding-left:1px;padding-right:0px">
+                                    <label>Charge (T)</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="input-sm form-control" style="width: 100%;"
+                                               ng-model="OrderList.chargegross"
+                                               focusid="finalprice"
+                                               onkeyenter="TryAddItem()" />
+
+                                        <span class="input-group-btn" style="width:10px">
+                                            <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="TryAddItem()">
+                                                <i class="glyphicon glyphicon-plus-sign"></i>
+                                            </button>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <div class="col-md-12 col-sm-12">
+                                <table fixed-header="340px" additionalheight="20" class="fixed_table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:100px">Barcode</th>
+                                            <th style="width:200px">Item</th>
+                                            <th style="width:80px">Issue Qty</th>
+                                            <th style="width:200px">Receiving Product</th>
+                                            <th style="width:100px">Price/Cost</th>
+                                            <th style="width:80px">Recd Qty</th>
+                                            <th style="width:80px">Charge</th>
+                                            <th style="width:80px">Tax</th>
+                                            <th style="width:80px">Amount</th>
+                                            <th style="width:100px">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr ng-repeat="item in Jobwork.Jobworkbillitems" ng-style="item.style">
+                                            <td>{{item.barcode}}</td>
+                                            <td>{{SearchRef(item.productid,ProductList)}}</td>
+                                            <td>
+                                                <span style="text-align:right">{{item.iqty}}</span>
+                                            </td>
+                                            <td>
+                                                <span style="text-align:right">{{SearchRef(item.outproductid,ProductList)}}</span>
+                                            </td>
+                                            <td>
+                                                <span style="text-align:right">{{item.materialsalevalue}}/{{item.materialcost}}</span>
+                                            </td>
+                                            <td>
+                                                <span style="text-align:right">{{item.oqty}}</span>
+                                            </td>
+                                            <td>
+                                                <span style="text-align:right">{{item.chargerate}}</span>
+                                            </td>
+                                            <td>
+                                                <span style="text-align:right">{{item.chargetax>0?item.chargetax/item.oqty:0}}</span>
+                                            </td>
+                                            <td>
+                                                <span style="text-align:right">{{item.chargetotal}}</span>
+                                            </td>
+                                            <td>
+                                                <button type="button" class="btn btn-primary btn-danger btn-xs" ng-click="ManageItem('Delete',item)"><i class="fa fa-trash" aria-hidden="true"></i></button>
+                                                <button type="button" class="btn btn-primary btn-blue btn-xs" ng-click="ManageItem('Edit',item)"><i class="fa fa-edit" aria-hidden="true"></i></button>
+
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div style="height:100px;width:100px;position:relative;bottom:110px;" ng-show="ShowImage">
+
+                            <div style="height:16px;width:16px;position:relative;left:85px;top:5px;">
+                                <i ng-click="ShowImage=false" style="font-size:larger;color:orangered" class="fa fa-close"></i>
+                            </div>
+
+                            <div style="height:85px;width:85px;display:inline">
+                                <a target="_blank" href="File/Show/{{UserInfo.OrganizationID}}/{{currentimageid}}">
+                                    <img style="height:85px;width:85px" ng-src="File/Show/{{UserInfo.OrganizationID}}/{{currentimageid}}" />
+                                </a>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="box-body" ng-show="ShowSearch">
+                <div class="col-md-12">
+                    <div class="col-md-2 no-padding">
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="control-label no-padding">Company</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2="" style="width: 100%;"
+                                        id="searchcompanyid"
+                                        options="item.id as item.name for item in Company track by item.id"
+                                        ng-model="SearchCondition.companyid" focusonenter="supplier" ></select>
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="control-label no-padding">Supplier</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2=""
+                                        id="searchsupplier"
+                                        style="width: 100%;"
+                                        options="item.id as item.name for item in Suppliers track by item.id"
+                                        ng-model="SearchCondition.supplierid" focusid="supplier" focusonenter="entrydate" ></select>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Entry Date</label>
+                            <div class="no-padding">
+                                <div class="input-group date">
+                                    <div class="input-group-addon">
+                                        <i class="fa fa-calendar"></i>
+                                    </div>
+                                    <input type="text" class="form-control input-sm" style="width:100%" daterange="SearchCondition.entryfrom,SearchCondition.entryto" focusid="entrydate" focusonenter="duedate" >
+                                </div>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Due Date</label>
+                            <div class="no-padding">
+                                <div class="input-group date">
+                                    <div class="input-group-addon">
+                                        <i class="fa fa-calendar"></i>
+                                    </div>
+                                    <input type="text" class="form-control input-sm" style="width:100%" daterange="SearchCondition.duefrom,SearchCondition.dueto" focusid="duedate" focusonenter="location" >
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">Location</label>
+                            <div class="no-padding">
+                                <select class="form-control" select2="" style="width: 100%;"
+                                        id="searchlocation"
+                                        options="item.id as item.name for item in Locations track by item.id"
+                                        ng-model="SearchCondition.locationid" focusid="location" focusonenter="jobworkorderno" ></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="control-label no-padding">JobWork Order No</label>
+                            <div class="no-padding">
+                                <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SearchCondition.invoiceno" onkeyenter="Search()"  focusid="jobworkorderno">
+                            </div>
+
+                        </div>
+
+
+                    </div>
+                    <div class="col-md-10" style="padding-left:25px;padding-right:0px">
+                        <div class="col-md-12 no-padding" id="gridContainer">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+</div>

@@ -1,0 +1,605 @@
+<div class="content-wrapper touchsales-page">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button title="Back"><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Touch Sales
+            <span ng-show="LastBill != null" style="color: indianred;font-weight: bolder;margin-left:8px;cursor:pointer;font-size:15px" ng-click="DirectPrint(LastBill)">
+                {{LastBill.billno}} - ₹{{LastBill.total}}
+            </span>
+        </h1>
+        <ol class="breadcrumb">
+            <li style="cursor:pointer" ng-click="ShowPaymentConfig()"><a><i class="fa fa-cogs"></i>Payment Config</a></li>
+            <li style="cursor:pointer" ng-click="OutOfStock(true)" ng-hide="ShowOutOfStock"><a><i class="fa fa-toggle-on"></i>Enable Out Of Stock</a></li>
+            <li style="cursor:pointer" ng-click="OutOfStock(false)" ng-show="ShowOutOfStock"><a><i class="fa fa-toggle-off"></i>Disable Out Of Stock</a></li>
+            <li style="cursor:pointer" ng-click="SaveOutOfStock()" ng-show="ShowOutOfStock"><a><i class="fa fa-floppy-o"></i>Save Out Of Stock({{OutOfStockCount}})</a></li>
+            <li style="cursor:pointer" ng-click="Hold()" ng-hide="ShowOutOfStock"><a><i class="fa fa-bank"></i>Hold</a></li>
+            <li style="cursor:pointer" ng-click="clearBill()" ng-hide="ShowOutOfStock"><a><i class="fa fa-remove"></i>Clear</a></li>
+            <li style="cursor:pointer" ng-click="ShowPaymentDialog(item)"
+                ng-repeat="item in PaymentConfig.options"
+                ng-show="!ShowOutOfStock && AutoSettlement && BillValue>0 && PaymentConfig.devicemode"><a>₹ {{item.name}}</a></li>
+            <li style="cursor:pointer" ng-click="UPIDialog()" ng-show="!ShowOutOfStock && AutoSettlement && PaymentConfig.upiqrmode"><a>₹ UPI</a></li>
+            <li style="cursor:pointer" ng-click="Save(true)" ng-show="!ShowOutOfStock && AutoSettlement && PaymentConfig.manualmode"><a>₹ Cash</a></li>
+            <li style="cursor:pointer" ng-click="Save(false)" ng-show="!ShowOutOfStock && AutoSettlement && PaymentConfig.manualmode"><a>₹ Other</a></li>
+            <li style="cursor:pointer" ng-click="Save(false)" ng-show="!ShowOutOfStock && !AutoSettlement"><a><i class="fa fa-print"></i>Save</a></li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content">
+        <div class="box">
+            <div class="box-body">
+                <div class="row">
+                    <div class="col-sm-8 col-md-8 sp-product-list-container ts-left-pane">
+                        <div class="ts-search-wrap">
+                            <div class="input-group input-group-sm col-md-12">
+                                <input ng-model="query" class="form-control"
+                                       id="productSearch" name="productSearch"
+                                       onkeyenter="Search()"
+                                       placeholder="Search items" type="text">
+                                <span class="input-group-btn">
+                                    <button type="button" class="btn btn-primary btn-sm btn-flat" ng-click="keypressOnQuery('backspace')"><i class="fa fa-arrow-left"></i></button>
+                                    <button type="button" class="btn btn-danger btn-sm btn-flat" ng-click="keypressOnQuery('delete')"><i class="fa fa-close"></i></button>
+                                </span>
+                            </div>
+
+                            <!-- Live SQLite TouchItems autocomplete dropdown when searching -->
+                            <div class="ts-search-results" ng-show="!ShowOutOfStock && query.length > 0">
+                                <div class="ts-search-row"
+                                     ng-repeat="item in Products | filter:{productname:query}"
+                                     ng-click="Addtobill(item)">
+                                    <span>{{item.productname}}</span>
+                                    <span class="ts-search-price">₹{{item.rate|number:0}}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Out of Stock Management panel when Enable Out Of Stock is active -->
+                        <div class="ts-oos-panel" ng-show="ShowOutOfStock">
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                                <label ng-repeat="grp in TouchItems" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;background:#f8fafc;border:1px solid #cbd5e1;padding:3px 8px;">
+                                    <input type="checkbox" ng-model="grp.outofstock" ng-change="OutOfStockAll(grp)" />
+                                    <span>{{grp.productgroup}}</span>
+                                </label>
+                            </div>
+                            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;">
+                                <label ng-repeat="prod in Products | filter:{productname:query}" style="display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #cbd5e1;background:#fff;font-size:12px;cursor:pointer;">
+                                    <input type="checkbox" ng-model="prod.outofstock" ng-change="UpdateOutOfStock()" />
+                                    <span>{{prod.productname}} (₹{{prod.rate}})</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Primary Item / Qty / Price / Value Table -->
+                        <div class="ts-items-table-wrap" ng-hide="ShowOutOfStock">
+                            <table class="table table-hover sp-product-list ts-table-top">
+                                <thead>
+                                    <tr>
+                                        <th>Item</th>
+                                        <th style="width:120px">Qty</th>
+                                        <th style="width:80px;text-align:right">Price</th>
+                                        <th style="width:85px;text-align:right">Value</th>
+                                        <th style="width:36px"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="item in billItems">
+                                        <td>{{item.productname}}</td>
+                                        <td>
+                                            <div class="input-group input-group-xs">
+                                                <span class="input-group-btn">
+                                                    <button type="button" class="btn btn-danger btn-xs btn-flat" ng-click="ChangeQty(item,-1)"><i class="fa fa-minus"></i></button>
+                                                </span>
+                                                <input ng-model="item.qty" class="form-control input-sm" type="text" style="height:22px;text-align:center;padding:0 4px;" ng-disabled="true">
+                                                <span class="input-group-btn">
+                                                    <button type="button" class="btn btn-primary btn-xs btn-flat" ng-click="ChangeQty(item,1)"><i class="fa fa-plus"></i></button>
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td style="text-align:right">₹{{item.price|number:0}}</td>
+                                        <td style="text-align:right">₹{{item.receivable|number:0}}</td>
+                                        <td style="text-align:center">
+                                            <button type="button" class="btn btn-danger btn-xs btn-flat" ng-click="deleteitem(item)"><i class="fa fa-close"></i></button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Bottom Summary Item / Quantity / Price / Value Table -->
+                        <div class="ts-bottom-table-wrap" ng-hide="ShowOutOfStock">
+                            <table class="table sp-product-list ts-table-bottom">
+                                <thead>
+                                    <tr>
+                                        <th>Item</th>
+                                        <th style="width:110px">Quantity</th>
+                                        <th style="width:80px;text-align:right">Price</th>
+                                        <th style="width:85px;text-align:right">Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="item in billItems">
+                                        <td>{{item.productname}}</td>
+                                        <td>{{item.qty}}</td>
+                                        <td style="text-align:right">₹{{item.price|number:0}}</td>
+                                        <td style="text-align:right">₹{{item.receivable|number:0}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="col-sm-4 col-md-4 sp-billed-items ts-right-pane">
+                        <div class="sp-bill">
+                            <div class="ts-counter-row">
+                                <div class="ts-counter-meta">
+                                    <div><b>COUNTER : </b>{{LocationName}}/{{CounterName}}/{{floorname}}</div>
+                                    <div><b>DATE/TIME : </b>{{CurrentBilldate | date : 'dd-MM-yyyy hh:mm a'}}</div>
+                                </div>
+                                <div class="ts-circle-badge">
+                                    <div class="ts-circle-top">₹{{BillValue|number:0}}</div>
+                                    <div class="ts-circle-btm">{{BillQty|number:0}}</div>
+                                </div>
+                            </div>
+
+                            <div class="ts-mobile-row">
+                                <div class="input-group input-group-sm" style="max-width:255px;">
+                                    <input class="form-control" id="customerMobileLargeScreen" ng-model="customerPhone" placeholder="Customer mobile number" type="text">
+                                    <span class="input-group-btn">
+                                        <button type="button" class="btn btn-primary btn-sm btn-flat" ng-click="keypressOnPhone('backspace')"><i class="fa fa-arrow-left"></i></button>
+                                        <button type="button" class="btn btn-danger btn-sm btn-flat" ng-click="keypressOnPhone('delete')"><i class="fa fa-close"></i></button>
+                                    </span>
+                                </div>
+                                <div style="display:inline-flex;gap:4px;margin-top:4px;flex-wrap:wrap;" ng-show="holdList.length > 0">
+                                    <button type="button" class="btn btn-xs btn-default"
+                                            ng-click="Hold(item)"
+                                            ng-repeat="item in holdList"
+                                            style="border-bottom:3px solid #b64d7e">
+                                        Hold #{{item.did}}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="ts-action-stack">
+                                <button type="button" class="btn btn-primary ts-pay-now-btn" ng-click="UPIDialog()">
+                                    <i class="fa fa-qrcode"></i> PAY NOW ₹{{BillValue|number:0}}
+                                </button>
+
+                                <div class="ts-totals-pair">
+                                    <div>
+                                        <div class="ts-total-lbl">Amount</div>
+                                        <div class="ts-total-val">₹{{BillValue|number:0}}</div>
+                                    </div>
+                                    <div>
+                                        <div class="ts-total-lbl">Qty</div>
+                                        <div class="ts-total-val">{{BillQty|number:0}}</div>
+                                    </div>
+                                </div>
+
+                                <button type="button" class="btn btn-danger ts-start-new-btn" ng-click="clearBill()">
+                                    START NEW
+                                </button>
+
+                                <div class="ts-cash-card-row">
+                                    <button type="button" class="btn btn-primary ts-pay-half-btn" ng-click="Save(true)">
+                                        ₹ CASH
+                                    </button>
+                                    <button type="button" class="btn btn-primary ts-pay-half-btn" ng-click="Save(false)">
+                                        ₹ CARD
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+
+<script type="text/ng-template" id="PaymentDialog">
+    <div class="ngdialog-message">
+        <div class="row row-padbot-15">
+            <div class="col-md-12 no-padding">
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    Payment Engine
+                </label>
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    {{PaymentIntegration.Integrater.name}}
+                </label>
+            </div>
+            <div class="col-md-12 no-padding">
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    Amount
+                </label>
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    {{Settlement.receivable}}
+                </label>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="PaymentIntegrationRunning" ng-click="Selected(true)">Pay</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="PaymentIntegrationRunning" ng-click="closeThisDialog()">Close</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-show="PaymentIntegrationRunning" ng-click="Selected(false)">Cancel</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="UPIPaymentDialog">
+    <div class="ngdialog-message">
+        <div class="col-md-12">
+            <img ng-src="{{'data:image/png;base64,'+Base64}}" ng-style="qrheight" ng-show="Base64 != null" />
+        </div>
+    </div>
+    <div class="ngdialog-buttons" style="margin-top:275px">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Cancel()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="PaymentConfigDialog">
+    <div class="ngdialog-message">
+        <div class="row row-padbot-15">
+            <label for="inputPassword3" class="col-md-12 control-label">
+                Payment Mode
+            </label>
+            <div class="col-md-4 no-padding">
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    Manual
+                </label>
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    <input type="checkbox" ng-model="PaymentIntegration.Integrater.manualmode" />
+                </label>
+            </div>
+            <div class="col-md-4 no-padding">
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    UPI QR
+                </label>
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    <input type="checkbox" ng-model="PaymentIntegration.Integrater.upiqrmode" />
+                </label>
+            </div>
+            <div class="col-md-4 no-padding">
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    Payment Engine
+                </label>
+                <label for="inputPassword3" class="col-md-12 control-label">
+                    <input type="checkbox" ng-model="PaymentIntegration.Integrater.devicemode" /> {{PaymentIntegration.Integrater.name}}
+                </label>
+            </div>
+            <div class="col-md-12">
+                <div>Supported Options</div>
+                <div class="pull-left"
+                     style="margin-right:10px"
+                     ng-repeat="item in PaymentIntegration.Integrater.Options"><input type="checkbox" ng-model="item.selected" />{{item.name}}</div>
+            </div>
+            <div class="col-md-12">
+                <div>Default Device</div>
+                <select class="form-control"
+                        style="width:100%"
+                        select2='Device'
+                        ng-model="PaymentIntegration.deviceid"
+                        options="item.code as item.name for item in SwippingList track by item.code"></select>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="SettlementDialog">
+    <div class="ngdialog-message">
+        <div class="col-md-12">
+
+            <div class="row row-padbot-15">
+                <label for="inputEmail3" class="col-md-4 control-label">BILL(s) AMOUNT</label>
+                <div class="col-md-3" style="color:dodgerblue;font-size:xx-large;vertical-align:top;">
+                    {{Settlement.billamount | number:system_salesroundingdigit}}
+                </div>
+
+                <label for="inputPassword3" class="col-md-3 control-label">DISCOUNT AMOUNT</label>
+                <div class="col-md-2" style="color:dodgerblue;font-size:xx-large;vertical-align:top;">
+                    {{Settlement.billadditionaldiscount+Settlement.additionaldiscount | number:system_salesroundingdigit}}
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <div class="col-md-4">
+                    NET AMOUNT
+                </div>
+                <div class="col-md-3" style="color:brown;font-size:xx-large;vertical-align:top;">
+                    {{Settlement.receivable | number:system_salesroundingdigit}}
+                </div>
+
+                <div class="col-md-5" ng-show="Settlement.balanceamount>0" style="padding-left:0px">
+                    <label for="inputPassword3" class="col-md-6 control-label">BALANCE</label>
+                    <div class="col-md-6" style="color:orangered;font-size:xx-large;vertical-align:top;">
+                        {{Settlement.balanceamount | number:system_salesroundingdigit}}
+                    </div>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <div class="col-md-4">
+                    RECEIVED
+                </div>
+                <div class="col-md-3" style="color:darkgreen;font-size:xx-large;vertical-align:top;">
+                    {{Settlement.paidamount | number:system_salesroundingdigit}}
+                </div>
+
+                <div class="col-md-5" ng-show="Settlement.balanceamount<0" style="padding-left:0px">
+                    <label for="inputPassword3" class="col-md-4 control-label" ng-show="Settlement.returnbillvalue>0">REFUND</label>
+                    <label for="inputPassword3" class="col-md-4 control-label" ng-show="Settlement.returnbillvalue==0">RETURN</label>
+
+                    <div class="col-md-6 text-right" ng-hide="Settlement.billamount<0" style="color:orangered;vertical-align:top;font-size:xx-large;">
+                        {{Settlement.balanceamount*-1|number :system_salesroundingdigit}}
+                    </div>
+
+                    <div class="col-md-4 text-right" ng-show="Settlement.billamount<0 && !system_posdisablerefund" style="color:orangered;vertical-align:top;font-size:xx-large;">
+                        <button class="btn-sm btn-success pull-right" ng-click="Refund()">Refund {{Settlement.balanceamount*-1|number :system_salesroundingdigit}}</button>
+                    </div>
+                    <div class="col-md-4 text-right" ng-show="system_supportcustcreditnote && UserInfo.p_SUPPORTCREDITNOTESETTLEMENT.view && Settlement.billamount<0" style="color:orangered;vertical-align:top;font-size:xx-large;">
+                        <button class="btn-sm btn-default pull-right" ng-click="RefundWithCreditNote()">Cr.Note {{Settlement.balanceamount*-1|number :system_salesroundingdigit}}</button>
+                    </div>
+
+                </div>
+                <div class="col-md-5" ng-show="Settlement.paymentinfo.adjustment_enable" style="padding-left:0px;">
+                    <label for="inputPassword3" class="col-md-6 control-label">ADJUST</label>
+                    <div class="col-md-6 no-padding">
+                        <input type="text" class="form-control input-sm" placeholder="Denomination"
+                               ng-change="PaidChanged('ADJ')"
+                               ng-model="Settlement.paymentinfo.adjustment_paid" focusid="adjustment_paid" onkeyenter="checkbalanceandgo('cashpaid')">
+                    </div>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15" ng-show="Settlement.paymentinfo.discount_enable && UserInfo.p_CANAPPROVEDISCOUNT.view">
+                <label for="inputPassword3" class="col-md-4 control-label">DISCNT</label>
+                <div class="col-md-3">
+                    <input type="text" class="form-control input-sm" ng-model="Settlement.paymentinfo.discount_paid"
+                           focusid="discountpaid" focusonenter="discountapprovedby"
+                           ng-change="PaidChanged('DISCNT')" placeholder="Amount">
+                </div>
+                <div class="col-md-5" style="padding-left:0px">
+                    <select class="form-control" select2='Employee' style="width: 100%;" ng-model="Settlement.paymentinfo.discount_approvedBy"
+                            focusonenter="discountremarks"
+                            focusid="discountapprovedby" options="item.id as item.code for item in EmployeeList track by item.id"></select>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15" ng-show="Settlement.paymentinfo.discount_paid>0 && UserInfo.p_CANAPPROVEDISCOUNT.view">
+                <label for="inputPassword3" class="col-md-4 control-label">REMARK</label>
+                <div class="col-md-8">
+                    <input type="text" class="form-control input-sm" style="width: 100%;" placeholder="remark" focusid="discountremarks"
+                           onkeyenter="checkbalanceandgo('cashpaid')"
+                           ng-model="Settlement.paymentinfo.discount_info">
+                </div>
+            </div>
+
+
+            <div class="row row-padbot-15" ng-show="UserInfo.appsettings.int_payment">
+                <div class="col-md-12 no-padding" ng-show="UserInfo.appsettings.int_paymode==1">
+                    <label for="inputPassword3" class="col-md-4 control-label">{{PaymentIntegration.Integrater.name}}</label>
+                    <div class="col-md-8">
+                        <div class="input-group input-group-sm">
+                            <select class="form-control" select2='Bank' style="width: 100%;" ng-model="PaymentIntegration.optionid"
+                                    focusid="Innoviti_optionid" focusonenter="Innoviti_pay"
+                                    options="item.id as item.name for item in PaymentIntegration.Integrater.Options track by item.id"></select>
+                            <span class="input-group-btn">
+                                <button type="button" class="btn btn-info btn-flat"
+                                        focusid="Innoviti_pay"
+                                        style="width:70px"
+                                        ng-click="PaymentIntegration.Integrater.Run(PaymentIntegration.optionid,Settlement)">
+                                    Pay
+                                </button>
+                            </span>
+                        </div>
+                    </div>
+
+
+                </div>
+                <div class="col-md-12 no-padding" ng-show="UserInfo.appsettings.int_paymode==2">
+                    <label for="inputPassword3" class="col-md-4 control-label">{{PaymentIntegration.Integrater.name}}</label>
+                    <div class="col-md-3" style="padding-right:0px">
+                        <select class="form-control" select2='Mode'
+                                focusid="Razerpay_optionid" focusonenter="Razerpay_mode"
+                                ng-change="PaymentIntegration.lock=false"
+                                ng-model="PaymentIntegration.optionid"
+                                style="width:100%"
+                                options="item.id as item.name for item in PaymentIntegration.Integrater.Options track by item.id"></select>
+
+                    </div>
+                    <div class="col-md-5" style="padding-left:0px">
+                        <div class="input-group input-group-sm">
+                            <div class="col-md-12 no-padding">
+                                <select class="form-control" select2='Device'
+                                        style="width:100%"
+                                        ng-disabled="PaymentIntegration.lock"
+                                        ng-model="PaymentIntegration.deviceid"
+                                        ng-change="PaymentIntegration.configChanged(PaymentIntegration.deviceid,SwippingList)"
+                                        focusid="Razerpay_mode" focusonenter="Razer_pay"
+                                        options="item.code as item.name for item in SwippingList track by item.code"></select>
+                            </div>
+                            <span class="input-group-btn">
+                                <button type="button" class="btn btn-info btn-flat"
+                                        style="width:70px"
+                                        focusid="Razer_pay" ng-hide="PaymentIntegrationRunning"
+                                        ng-click="PaymentIntegration.Integrater.Run(PaymentIntegration.deviceid,PaymentIntegration.deviceconfig,PaymentIntegration.optionid,Settlement)">
+                                    Swipe
+                                </button>
+                                <button type="button" class="btn btn-danger btn-flat"
+                                        style="width:70px"
+                                        ng-show="PaymentIntegrationRunning"
+                                        ng-click="PaymentIntegration.Integrater.Cancel()">
+                                    Cancel
+                                </button>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-12 no-padding" ng-show="UserInfo.appsettings.int_paymode==3">
+                    <label for="inputPassword3" class="col-md-4 control-label">{{PaymentIntegration.Integrater.name}}</label>
+                    <div class="col-md-3" style="padding-right:0px">
+                        <select class="form-control" select2='Mode'
+                                style="width:100%"
+                                focusid="Pinelab_optionid" focusonenter="Pinelab_mode"
+                                ng-model="PaymentIntegration.optionid"
+                                ng-change="PaymentIntegration.lock=false"
+                                options="item.id as item.name for item in PaymentIntegration.Integrater.Options track by item.id"></select>
+
+                    </div>
+                    <div class="col-md-5" style="padding-left:0px">
+                        <div class="input-group input-group-sm">
+                            <div class="col-md-12 no-padding">
+                                <select class="form-control"
+                                        style="width:100%"
+                                        select2='Device'
+                                        ng-disabled="PaymentIntegration.lock"
+                                        ng-model="PaymentIntegration.deviceid"
+                                        focusid="Pinelab_mode" focusonenter="Pinelab_pay"
+                                        ng-change="PaymentIntegration.configChanged(PaymentIntegration.deviceid,SwippingList)"
+                                        options="item.code as item.name for item in SwippingList track by item.code"></select>
+                            </div>
+                            <span class="input-group-btn">
+                                <button type="button" class="btn btn-info btn-flat"
+                                        style="width:70px"
+                                        focusid="Pinelab_pay" ng-hide="PaymentIntegrationRunning"
+                                        ng-click="PaymentIntegration.Integrater.Run(PaymentIntegration.deviceid,PaymentIntegration.deviceconfig,PaymentIntegration.optionid,Settlement)">
+                                    Swipe
+                                </button>
+                                <button type="button" class="btn btn-danger btn-flat"
+                                        style="width:70px"
+                                        ng-show="PaymentIntegrationRunning"
+                                        ng-click="PaymentIntegration.Integrater.Cancel()">
+                                    Cancel
+                                </button>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+
+
+            <div class="row row-padbot-15">
+                <label for="inputPassword3" class="col-md-4 control-label">CARD</label>
+                <div class="input-group input-group-sm" style="padding-right:15px">
+                    <div class="col-md-12" ng-hide="system_swippingmachine" style="padding-right:0px">
+                        <select class="form-control" select2='Bank' style="width: 100%;" ng-model="Settlement.paymentinfo.card_bankid" focusid="bankid"
+                                options="item.id as item.name for item in BankList track by item.id"></select>
+                    </div>
+                    <div class="col-md-12" ng-show="system_swippingmachine" style="padding-right:0px">
+                        <select class="form-control" select2='Machine' style="width: 100%;" ng-model="Settlement.paymentinfo.card_machineid" focusid="cardmachineid"
+                                options="item.id as item.name for item in SwippingList track by item.id"></select>
+                    </div>
+                    <span class="input-group-btn">
+                        <button type="button" class="btn btn-info btn-flat"
+                                style="width:70px"
+                                ng-click="TouchPayment('CARD')">
+                            Pay
+                        </button>
+                    </span>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <label for="inputPassword3" class="col-md-4 control-label">UPI</label>
+
+                <div class="input-group input-group-sm" style="padding-right:15px">
+                    <div class="col-md-12" style="padding-right:0px">
+                        <select class="form-control" select2='UPI Proivder' style="width: 100%;"
+                                ng-model="Settlement.paymentinfo.upiproviderid"
+                                focusid="upiprovider"
+                                onkeyenter="checkbalanceandgo('creditpaid')"
+                                options="item.id as item.code for item in UPIProviderList track by item.id"></select>
+                    </div>
+                    <span class="input-group-btn">
+                        <button type="button" class="btn btn-info btn-flat"
+                                ng-click="TouchPayment('UPI')" style="width:70px">
+                            Pay
+                        </button>
+                    </span>
+                </div>
+
+            </div>
+
+            <div class="row row-padbot-15" ng-show="Settlement.paymentinfo.has_credit">
+                <div for="inputPassword3" class="col-md-4 control-label"><div class="pull-left col-md-6 no-padding">CREDIT</div><div class="pull-right"><input ng-model="Settlement.paymentinfo.credit_partly" type="checkbox" />&nbsp;&nbsp;Partly</div></div>
+                <div class="input-group input-group-sm" style="padding-right:15px">
+                    <div class="col-md-12" style="padding-right:0px">
+                        <select class="form-control" select2='Employee' style="width: 100%;" ng-model="Settlement.paymentinfo.credit_approved"
+                                focusid="approvedby" options="item.id as item.code for item in EmployeeList track by item.id"></select>
+                    </div>
+                    <span class="input-group-btn">
+                        <button type="button" class="btn btn-info btn-flat"
+                                style="width:70px"
+                                ng-click="TouchPayment('CREDIT')">
+                            Pay
+                        </button>
+                    </span>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <label for="inputPassword3" class="col-md-4 control-label">VOUCHER</label>
+                <div class="input-group input-group-sm" style="padding-right:15px">
+                    <div class="col-md-12" style="padding-right:0px">
+                        <input type="text" class="form-control input-sm"
+                               focusid="voucher_id"
+                               ng-model="Settlement.paymentinfo.voucher_last">
+                    </div>
+                    <span class="input-group-btn">
+                        <button type="button" class="btn btn-info btn-flat"
+                                style="width:70px"
+                                ng-click="TouchPayment('VOUCHER')">
+                            Add
+                        </button>
+                    </span>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15" ng-show="Settlement.paymentinfo.voucher_paid>0">
+                <label for="inputPassword3" class="col-md-4 control-label">REMARK</label>
+                <div class="col-md-8">
+                    <input type="text" class="form-control input-sm" style="width: 100%;"
+                           placeholder="remark"
+                           focusid="voucher_reference"
+                           ng-model="Settlement.paymentinfo.voucher_reference">
+                </div>
+            </div>
+
+            <div class="row row-padbot-15" ng-show="voucherlist.length>0">
+                <div class="col-md-12">
+                    <div class="table-responsive mailbox-messages">
+                        <table fixed-header="120px" class="fixed_table">
+                            <thead>
+                                <tr>
+                                    <th style="width:150px">Code</th>
+                                    <th style="width:100px">Amount</th>
+                                    <th style="width:70px;text-align:center">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr ng-repeat="item in voucherlist">
+                                    <td style="font-size:smaller;color:brown">{{item.code}}</td>
+                                    <td>{{item.amount}}&nbsp;&nbsp;/&nbsp;&nbsp;{{item.available}}</td>
+                                    <td>
+                                        <button type="button" class="btn-danger btn btn-xs" ng-click="ManageSearchItem('Delete',item)" data-widget="delete" data-toggle="tooltip" title="Delete"><i class="fa fa-trash" aria-hidden="true"></i></button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+
+    </div>
+</script>

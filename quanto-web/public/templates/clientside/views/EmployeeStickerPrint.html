@@ -1,0 +1,72 @@
+     <!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Sales / Employee Sticker
+            <small></small>
+        </h1>
+        <ol class="breadcrumb">
+            <li><a href="#"><i class="fa fa-dashboard"></i>Home</a></li>
+            <li><a href back-button>Back</a></li>
+            <li class="active">Employee Sticker</li>
+        </ol>
+    </section>
+    <!-- Main content -->
+    <section class="content">
+        <div class="box box-primary" id="searchBox">
+            <div class="row">
+                <div class="col-md-12">
+                    <div class="col-md-5">
+
+                        <div class="row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Employee ID</label>
+                                <div class="col-md-8">
+                                    <input type="text" class="form-control input-sm" focusid="first"  ng-model="SearchCondition.employeecode">
+                                </div>
+
+                            </div>
+
+                        </div>
+
+
+                    </div>
+
+                    <div class="col-md-5">
+
+
+                        <div class="row-padbot-15">
+                            <div class="form-group">
+                                <label for="inputEmail3" class="col-md-4 control-label">Employee Name</label>
+                                <div class="col-md-8">
+                                    <input type="text" class="form-control input-sm" ng-model="SearchCondition.name">
+                                </div>
+
+                            </div>
+                        </div>
+
+                    </div>
+                    <div class="col-md-1">
+
+                        <div class="row" style="padding-top:15px">
+                            <button class="pull-right btnMarginer pull-left btn btn-primary btn-sm" ng-click="Search()">&nbsp;Search</button>
+                        </div>
+                    </div>
+                    <div class="col-md-1">
+                        <div class="row" style="padding-top:15px">
+                            <button class="glyphicon glyphicon-print pull-right btn btn-info btn-sm" style="margin-right:10px" ng-click="PrintBarcode()">&nbsp;Barcode</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-12">
+                    <div class="col-md-12" id="gridContainer">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+<!-- /.content-wrapper -->

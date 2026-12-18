@@ -1,0 +1,167 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Dashboard - WH
+        </h1>
+        <ol class="breadcrumb">
+            <li style="cursor:pointer" ng-click="NewInboxEntry()"><a><i class="fa fa-plus-circle"></i> New</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_LRISSUE.view" ng-click="LRIssue()"><a><i class="fa fa-angle-double-up"></i> Issue</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_LRRECEIPT.view" ng-click="LRReceipt()"><a><i class="fa fa-angle-double-down"></i> Receipt</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_LRINVOICE.view" ng-click="LRInvoice()"><a><i class="fa fa-list-alt"></i> Invoice</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_LRPRICER.view && system_supportpricingflow" ng-click="LRPrice()"><a><i class="fa fa-inr"></i> Pricing</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_POGRN.view && system_vendoragreement" ng-click="LRPOGrn()"><a><i class="fa fa-inr"></i> PO GRN</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_LRPRODUCT.view" ng-click="LRProducts()"><a><i class="fa fa-list-ol"></i> Products</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_BARCODEGEN.view" ng-click="ProductBarcode()"><a><i class="fa fa-barcode"></i> Barcode</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_INBOX.modify" ng-click="StatusChange('Cancel')"><a><i class="fa fa-times-circle"></i> Cancel</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_INBOX.modify" ng-click="StatusChange('Working')"><a><i class="fa fa-spinner"></i> Working</a></li>
+            <li style="cursor:pointer" ng-show="UserInfo.p_INBOX.modify" ng-click="StatusChange('Completed')"><a><i class="fa fa-hourglass-end"></i> Completed</a></li>
+            <li style="cursor:pointer" ng-show="CourierAttachment" ng-click="DownloadImagePDF()"><a><i class="fa fa-file-pdf-o"></i></a></li>
+            <li style="cursor:pointer" ng-click="exporttoExcel(igrid,'whdashboard', 'dashboard')"><a><i class="fa fa-download"></i> Download</a></li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content">
+        <div class="box box-primary">
+            <div class="box-body" style="padding: 8px 10px;">
+                <div class="lrinbox-filter-bar">
+                    <div class="lrinbox-filter-item">
+                        <label>Type</label>
+                        <select class="form-control input-sm" select2="Type" ng-change="typechanged()" options="item.id as item.name for item in ItemTypes track by item.id" ng-model="SearchRequest.typeid"></select>
+                    </div>
+                    <div class="lrinbox-filter-item" style="flex: 1.25 1 0;">
+                        <label>Supplier</label>
+                        <select class="form-control input-sm" select2="Supplier" ng-model="SearchRequest.supplierid" options="item.id as item.name for item in Suppliers track by item.id" ng-change="supplierchanged()"></select>
+                    </div>
+                    <div class="lrinbox-filter-item">
+                        <label>Status</label>
+                        <select class="form-control input-sm" select2="Status" ng-change="statuschanged()" options="item.id as item.name for item in StatusList track by item.id" ng-model="SearchRequest.statusid"></select>
+                    </div>
+                    <div class="lrinbox-filter-item lrinbox-daterange-wrap">
+                        <label>Date</label>
+                        <input type="text" daterange="SearchRequest.addedfrom,SearchRequest.addedto" class="form-control input-sm" placeholder="All Dates">
+                    </div>
+                    <div style="margin-left: auto; flex-shrink: 0;">
+                        <button type="button" class="btn btn-primary btn-sm" ng-click="Search()">
+                            <i class="fa fa-search"></i> Search
+                        </button>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-12" id="gridContainer"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <script type="text/ng-template" id="InboxEntryModal">
+        <div style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+            <h4 style="margin: 0; color: #003d55;">
+                <i class="fa fa-truck"></i> {{InboxEntry.id ? 'Edit Warehouse Entry' : 'New Warehouse Entry'}}
+            </h4>
+            <button type="button" class="btn btn-default btn-xs" ng-click="closeThisDialog()">
+                <i class="fa fa-times"></i>
+            </button>
+        </div>
+
+        <div class="alert alert-danger" style="padding: 6px 10px; font-size: 12px; margin-bottom: 10px;" ng-show="InboxFormError">
+            {{InboxFormError}}
+        </div>
+
+        <div class="row">
+            <div class="col-md-4 form-group">
+                <label class="required control-label">Type</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in FormItemTypes track by item.id" ng-model="InboxEntry.typeid"></select>
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="required control-label">Status</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in StatusList track by item.id" ng-model="InboxEntry.statusid"></select>
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="required control-label">Date</label>
+                <input type="date" class="form-control input-sm" ng-model="InboxEntry.addedon">
+            </div>
+
+            <div class="col-md-4 form-group">
+                <label class="required control-label">Entry No</label>
+                <input type="text" class="form-control input-sm" placeholder="e.g. LR-2627-0901" ng-model="InboxEntry.lrentryno">
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="required control-label">LR No</label>
+                <input type="text" class="form-control input-sm" placeholder="e.g. MSS-44250" ng-model="InboxEntry.lrentrydetail">
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">Delivery Mode</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in DeliveryModes track by item.id" ng-model="InboxEntry.modeofdelivery"></select>
+            </div>
+
+            <div class="col-md-4 form-group">
+                <label class="control-label">LR Date</label>
+                <input type="date" class="form-control input-sm" ng-model="InboxEntry.lrdate">
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">LR Received Date</label>
+                <input type="date" class="form-control input-sm" ng-model="InboxEntry.receiveddate">
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">Days</label>
+                <input type="number" class="form-control input-sm" placeholder="Auto" ng-model="InboxEntry.age">
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label class="control-label">Invoice No</label>
+                <input type="text" class="form-control input-sm" placeholder="e.g. KWC/26-27/1204" ng-model="InboxEntry.invoiceno">
+            </div>
+            <div class="col-md-6 form-group">
+                <label class="control-label">Invoice Date</label>
+                <input type="date" class="form-control input-sm" ng-model="InboxEntry.invoicedate">
+            </div>
+
+            <div class="col-md-6 form-group">
+                <label class="required control-label">Supplier</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in Suppliers track by item.id" ng-model="InboxEntry.supplierid"></select>
+            </div>
+            <div class="col-md-6 form-group">
+                <label class="control-label">Source Supplier</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in Suppliers track by item.id" ng-model="InboxEntry.sourcesupplierid"></select>
+            </div>
+
+            <div class="col-md-4 form-group">
+                <label class="control-label">Supplier City</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in City track by item.id" ng-model="InboxEntry.cityid"></select>
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">Agent</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in Agents track by item.id" ng-model="InboxEntry.agentid"></select>
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">Transport</label>
+                <select class="form-control input-sm" options="item.id as item.name for item in Transports track by item.id" ng-model="InboxEntry.transportid"></select>
+            </div>
+
+            <div class="col-md-4 form-group">
+                <label class="control-label">No of Bundle</label>
+                <input type="number" class="form-control input-sm" placeholder="0" ng-model="InboxEntry.noofbundels">
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">No of Pieces</label>
+                <input type="number" class="form-control input-sm" placeholder="0" ng-model="InboxEntry.noofpieces">
+            </div>
+            <div class="col-md-4 form-group">
+                <label class="control-label">Amount</label>
+                <input type="number" class="form-control input-sm" placeholder="0.00" ng-model="InboxEntry.totalamount">
+            </div>
+        </div>
+
+        <div style="border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 6px; display: flex; justify-content: flex-end; gap: 8px;">
+            <button type="button" class="btn btn-default btn-sm" ng-click="closeThisDialog()">Close</button>
+            <button type="button" class="btn btn-primary btn-sm" ng-click="SaveInboxEntry()">
+                <i class="fa fa-save"></i> Save
+            </button>
+        </div>
+    </script>
+</div>

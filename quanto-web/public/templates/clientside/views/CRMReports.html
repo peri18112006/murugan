@@ -1,0 +1,108 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            CRM  /   Report
+        </h1>
+
+    </section>
+    <!-- Main content -->
+    <section class="content">
+        <div class="box box-info">
+            <div class="box-body">
+                <div class="col-md-12">
+
+                    <div class="col-md-6">
+                        <button class="accordion"><b>Customer Reports</b></button>
+                        <div class="panel">
+
+                            <div class="col-md-12 row-padbot-15" style="padding-bottom:10px;">
+                                <i class="fa fa-gg" style="color: brown"></i><a href="#" ui-sref="CustomerBday" class="atag"> Birthday Wishes</a><span style="font-size:small;color:#9688A5;">  </span>
+                            </div>
+
+                            <div class="col-md-12 row-padbot-15" style="padding-bottom:10px;">
+                                <i class="fa fa-gg" style="color: brown"></i><a href="#" ui-sref="CustomerAnniversary" class="atag"> Anniversary Wishes</a><span style="font-size:small;color:#9688A5;">  </span>
+                            </div>
+                            <div class="col-md-12 row-padbot-15" style="padding-bottom:10px;">
+                                <i class="fa fa-gg" style="color: brown"></i><a href="#" ui-sref="CustomerActivity" class="atag"> My Customers Report</a><span style="font-size:small;color:#9688A5;">  </span>
+                            </div>
+                            <div class="col-md-12 row-padbot-15" style="padding-bottom:10px;">
+                                <i class="fa fa-gg" style="color: brown"></i><a href="#" ui-sref="TopCustomers" class="atag"> High Valued Customers Report</a><span style="font-size:small;color:#9688A5;">  </span>
+                            </div>
+                            <div class="col-md-12 row-padbot-15" style="padding-bottom:10px;">
+                                <i class="fa fa-gg" style="color: brown"></i><a href="#" ui-sref="InactiveCustomer" class="atag"> Inactive Customers Report</a><span style="font-size:small;color:#9688A5;">  </span>
+                            </div>
+                            <div class="col-md-12 row-padbot-15" style="padding-bottom:10px;">
+                                <i class="fa fa-gg" style="color: brown"></i><a href="#" ui-sref="activeCustomer" class="atag"> Active Customers</a><span style="font-size:small;color:#9688A5;">  </span>
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+    </section>
+
+
+    <style>
+        .accordion {
+            background-color: #e4e4e4;
+            color: brown;
+            cursor: pointer;
+            padding: 11px;
+            width: 100%;
+            border: none;
+            text-align: left;
+            outline: none;
+            transition: 0.4s;
+            font-weight: bold;
+        }
+
+            .active, .accordion:hover {
+                background-color: #ccc;
+            }
+
+            .accordion:after {
+                content: '\002B';
+                color: #777;
+                font-weight: bold;
+                float: right;
+                margin-left: 5px;
+            }
+
+        .active:after {
+            content: "\2212";
+        }
+
+        .panel {
+            padding: 0 18px;
+            background-color: white;
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s ease-out;
+        }
+    </style>
+
+    <script>
+        var acc = document.getElementsByClassName("accordion");
+        var i;
+
+        for (i = 0; i < acc.length; i++) {
+            acc[i].addEventListener("click", function () {
+                this.classList.toggle("active");
+                var panel = this.nextElementSibling;
+                if (panel.style.maxHeight) {
+                    panel.style.maxHeight = null;
+                } else {
+                    panel.style.maxHeight = panel.scrollHeight + "px";
+                }
+            });
+        }
+    </script>
+
+</div>

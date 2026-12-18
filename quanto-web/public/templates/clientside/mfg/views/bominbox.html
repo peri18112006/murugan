@@ -1,0 +1,154 @@
+  <!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            BOM - Inbox
+        </h1>
+        <ol class="breadcrumb">
+            <li style="cursor:pointer" ng-click="Create()"><a><i class="fa far fa-list-alt"></i>Create</a></li>
+            <li style="cursor:pointer" ng-click="Bundle()"><a><i class="fa far fa-list-alt"></i>Bundle</a></li>
+            <li style="cursor:pointer" ng-click="Prepare()"><a><i class="fa far fa-list-alt"></i>Prepare</a></li>
+            <li style="cursor:pointer" ng-click="UpdateStatus('issue')"><a><i class="fa far fa-list-alt"></i>Issue</a></li>
+            <li style="cursor:pointer" ng-click="UpdateStatus('receive')"><a><i class="fa far fa-list-alt"></i>Receive</a></li>
+            <li style="cursor:pointer" ng-click="UpdateStatus('reject')"><a><i class="fa far fa-list-alt"></i>Reject</a></li>
+            <li style="cursor:pointer" ng-click="UpdateStatus('approve')"><a><i class="fa far fa-list-alt"></i>Approve</a></li>
+            <li style="cursor:pointer" ng-click="exporttoExcel(igrid,'whdashboard', 'dashboard')"><a><i class="fa fa-download"></i></a></li>
+        </ol>
+
+    </section>
+    <!-- Main content -->
+    <section class="content">
+        <div class="box box-primary">
+            <div class="box-body">
+                <div class="row row-padbot-15">
+                   
+                    <div class="col-md-12 col-sm-12">
+                        <div class="col-md-2 no-padding">
+                            <label for="inputEmail3" class="col-sm-12 col-md-12 control-label no-padding">Status</label>
+                            <div class="col-sm-12 col-md-12 no-padding">
+                                <select class="form-control input-sm" select2="Status" ng-change="statuschanged()" ng-options="item.id as item.name for item in StatusList track by item.id" ng-model="SearchRequest.statusid"></select>
+                            </div>
+                        </div>
+
+                        <div class="col-md-2 no-padding">
+                            <label for="inputEmail3" class="col-sm-12 col-md-12 control-label no-padding">Date</label>
+                            <div class="col-sm-12 col-md-12 no-padding">
+                                <input type="text" daterange="SearchRequest.addedfrom,SearchRequest.addedto" class="form-control pull-right input-sm">
+                            </div>
+                        </div>
+
+                        <div class="col-md-2 no-padding">
+
+                            <label for="inputEmail3" class="control-label">From Location</label>
+                            <div class="col-sm-12 col-md-12 no-padding">
+                                <select class="input-sm form-control" select2="" style="width: 100%;"
+                                        ng-model="BOMOutwards.fromlocationid"
+                                        ng-options="item.id as item.name for item in Location track by item.id"
+                                        focusid="fromlocationid" focusonenter="tolocationid"></select>
+                            </div>
+                        </div>
+
+
+                        <div class="col-md-2 no-padding">
+
+                            <label for="inputPassword3" class="control-label">To Location</label>
+                            <div class="col-sm-12 col-md-12 no-padding">
+                                <select class="input-sm form-control" select2="" style="width: 100%;"
+                                        ng-model="BOMOutwards.tolocationid"
+                                        ng-options="item.id as item.name for item in Location track by item.id"
+                                        focusid="tolocationid" focusonenter="fromdepartmentid"></select>
+                            </div>
+                        </div>
+
+
+                 
+
+                        <button type="button" class="btn btn-primary btn-sm btn-box pull-right" ng-click="Search()">Search</button>
+
+                    </div>
+                    <!--<div class="col-md-6 col-sm-6">
+                        <label for="inputEmail3" class="col-sm-2 col-md-1 control-label no-padding">Status</label>
+                        <div class="col-sm-2 col-md-4">
+
+                        </div>
+                        <label for="inputEmail3" class="col-sm-4 col-md-1 control-label no-padding">Date</label>
+                        <div class="col-sm-2 col-md-4">
+                            <div class="input-group date">
+                                <div class="input-group-addon">
+                                    <i class="fa fa-calendar"></i>
+                                </div>
+                                <input type="text" daterange="SearchRequest.addedfrom,SearchRequest.addedto" class="form-control pull-right">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-sm-1 col-md-1">
+                        <button type="button" class="btn btn-block btn-primary pull-left" ng-click="Search()">Search</button>
+                    </div>
+                    <div class="col-sm-5 no-padding">
+                        <label for="inputEmail3" class="col-sm-1 control-label no-padding">Status</label>
+                        <div class="col-sm-3">
+                            <select class="form-control" select2="Status" ng-options="item.id as item.name for item in StatusList track by item.id" ng-model="SearchRequest.statusid"></select>
+                        </div>
+                        <label for="inputEmail3" class="col-sm-1 control-label no-pad">Date</label>
+                        <div class="col-sm-5 no-padding">
+                            <div class="input-group date">
+                                <div class="input-group-addon">
+                                    <i class="fa fa-calendar"></i>
+                                </div>
+                                <input type="text" daterange="SearchRequest.addedfrom,SearchRequest.addedto" class="form-control pull-right">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-sm-2">
+                        <button type="button" class="btn btn-block btn-primary pull-left" ng-click="Search()">Search</button>
+                    </div>-->
+
+                </div>
+                <div class="row row-padbot-15">
+                    <div class="col-md-12" id="gridContainer">
+                       
+
+
+                    </div>
+                </div>
+
+              
+            </div>
+            <!-- /.box-body -->
+        </div>
+        <!-- /. box -->
+    </section>
+    <!-- /.content -->
+</div>
+
+
+
+<script type="text/ng-template" id="ChangeStatusDialog">
+    <div class="ngdialog-message">
+        <div class="table-responsive mailbox-messages">
+
+            <div class="col-md-12">
+                <label>Employee</label>
+                <select class="input-sm form-control" select2="" style="width: 100%;"
+                        options="item.id as item.name for item in Parent.Employees track by item.id"
+                        ng-model="employeeid"></select>
+            </div>
+            <div class="col-md-12">
+                <label for="inputEmail3" class="form-group required control-label no-margin">Changed Date</label>
+                <div class="input-group date">
+                    <div class="input-group-addon">
+                        <i class="fa fa-calendar"></i>
+                    </div>
+                    <input type="text" class="form-control datepicker input-sm"
+                           datemodule="statuson" ng-model="statuson">
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Change</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>

@@ -1,0 +1,61 @@
+        <!-- Content Wrapper. Contains page content -->
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Purchase Order - Detail Report 
+        </h1>
+        <ol class="breadcrumb">
+            <li style="cursor:pointer" ng-click="exporttoExcel(igrid,'Purchase Order', 'podetails')"><a><i class="fa fa-download"></i>Download</a></li>
+            <li style="cursor:pointer" ng-click="SearchPODetail()"><a><i class="fa fas fa-search-plus"></i>Search</a></li>
+        </ol>
+    </section>
+    <!-- Main content -->
+    <section class="content">
+
+        <div class="box primary">
+            <div class="box-body">
+                <div class="col-md-12 no-padding" ng-hide="true">
+                    <div class="col-md-3">
+                        <label>SHOW ITEM DETAILS</label>
+                        <div class="input-group-sm">
+                            <input type="checkbox" class="icheckbox_flat-green" ng-model="SearchCondition.showdetail" />
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 no-padding">
+                    <div class="row row-padbot-15">
+                        <div class="form-group">
+                            <label for="inpu`tEmail3" class="col-sm-4 col-md-4 control-label">ORDER NO</label>
+                            <div class="col-md-8 col-sm-8">
+
+                                <div class="input-group input-group-sm">
+                                    <input type="text" class="form-control input-sm" id="inputPassword3" ng-model="ProductRequest.pono">
+                                    <span class="input-group-btn">
+                                        <button class="btn btn-sm btn-primary btn-box" ng-click="SearchPODetail()"><i class="fa fa-search"></i></button>
+                                    </span>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+
+               
+
+            </div>
+
+            <div class="box-body">
+                <div class="col-md-12 no-padding">
+                    <div class="col-md-12 no-padding" id="griddetailContainer">
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+</div>

@@ -1,0 +1,840 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Store / Tailoring Order
+            <span ng-show="ViewMode == 'CREATE' && TailoringOrder.cardno && TailoringOrder.rackno"
+                  style="font-size:large;color:orangered">
+                ({{TailoringOrder.cardno}}/{{TailoringOrder.rackno}})
+            </span>
+            <span ng-show="ViewMode == 'CREATE' && $scope.TailoringOrder.cardno && !TailoringOrder.rackno"
+                  style="font-size:large;color:orangered">
+                ({{TailoringOrder.cardno}})
+            </span>
+        </h1>
+        <ol class="breadcrumb" ng-show="ViewMode == 'INBOX'">
+            <li style="cursor:pointer" ng-click="ShowSearch=false;Navigation.save=true;New()"><a><i class="fa fa-file"></i>New</a></li>
+
+            <li ng-show="inboxcount>0 && ShowPaymentPrint" style="cursor:pointer" ng-click="PrintPayment()"><a><i class="fa fa-print"></i>Print</a></li>
+            <li ng-show="inboxcount>0 && ShowPaymentPrint" style="cursor:pointer" ng-click="DeletePayment()"><a><i class="fa fa-trash"></i>Cancel</a></li>
+
+            <li ng-show="inboxcount>0 && ShowPayment && inboxpamt>0" style="cursor:pointer" ng-click="ProcessPayment()"><a><i class="fa fa-calendar-check-o"></i>Payment ({{inboxpamt}})</a></li>
+            <li ng-show="inboxcount>0 && !ShowPaymentPrint && !ShowPayment && inboxrqty>0" style="cursor:pointer" ng-click="ReceiveAll()"><a><i class="fa fa-calendar-check-o"></i>Receive All ({{inboxrqty}} Pcs)</a></li>
+            <li ng-show="inboxcount>0 && !ShowPaymentPrint && !ShowPayment && inboxdqty>0" style="cursor:pointer" ng-click="Deliveredqty()"><a><i class="fa  fa-calendar-plus-o"></i>Deliver All ({{inboxdqty}} Pcs)</a></li>
+            <li ng-show="inboxcount>0 && !ShowPaymentPrint && !ShowPayment" style="cursor:pointer" ng-click="AssignTailor()"><a><i class="fa  fa-user-secret"></i>Assign Tailor ({{inboxcount}})</a></li>
+            <li style="cursor:pointer" ui-sref="TailoringOutward" ng-show="system_tailoringunits && UserInfo.p_STORETAILORINGOUTWARD.view && !TailoringOrder.IsDelivery"><a><i class="fa fa-arrow-up"></i>Outward</a></li>
+            <li style="cursor:pointer" ui-sref="TailoringInward" ng-show="system_tailoringunits && UserInfo.p_STORETAILORINGINWARD.view && !TailoringOrder.IsDelivery"><a><i class="fa fa-arrow-down"></i>Inward</a></li>
+            <li style="cursor:pointer" ng-click="ViewMode = 'UNBILLED'"><a><i class="fa fa-file-excel-o"></i>Unbilled</a></li>
+            <li style="cursor:pointer" ng-click="ViewMode = 'SEARCH';ShowSearch=false;SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i>Search</a></li>
+        </ol>
+        <ol class="breadcrumb" ng-show="ViewMode == 'UNBILLED'">
+            <li style="cursor:pointer" ng-click="ViewMode = 'SEARCH';ShowSearch=false;SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i>Inbox</a></li>
+            <li style="cursor:pointer" ng-click="ShowUnbilled()"><a><i class="fa fas fa-search-plus"></i>Search</a></li>
+            <li ng-show="unbilledcount>0" style="cursor:pointer" ng-click="SetBilled()"><a><i class="fa fa-calendar-check-o"></i>Set Billed ({{unbilledcount}})</a></li>
+            <li ng-show="unbilledcount>0" style="cursor:pointer" ng-click="SetCancelled()"><a><i class="fa fa-calendar-check-o"></i>Set Cancelled ({{unbilledcount}})</a></li>
+        </ol>
+        <ol class="breadcrumb" ng-show="ViewMode == 'CREATE'">
+            <li ng-show="Navigation.create" style="cursor:pointer" ng-click="New()"><a><i class="fa fa-file"></i>New</a></li>
+            <li ng-show="Navigation.save && UserInfo.p_STORETAILORINGORDER.view && !TailoringOrder.IsDelivery" style="cursor:pointer" ng-click="Save()"><a><i class="fa fa-save"></i>Save</a></li>
+            <li ng-show="UserInfo.p_STORETAILORINGDELIVERY.view && TailoringOrder.IsDelivery" ng-click="Deliver()" style="cursor:pointer"><a><i class="fa fa-arrow-up"></i>Save Delivery</a></li>
+            <li style="cursor:pointer" ng-click="ViewMode = 'INBOX'"><a><i class="fa fa-backward"></i>Inbox</a></li>
+            <li ng-show="Navigation.delete" style="cursor:pointer" ng-click=""><a><i class="fa fa-trash"></i>Delete</a></li>
+            <li ng-show="Navigation.search" style="cursor:pointer" ng-click="ViewMode = 'SEARCH';ShowSearch=false;SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i>Search</a></li>
+            <li ng-show="TailoringOrder.id && TailoringOrder.id>0" style="cursor:pointer" ng-click="Print(TailoringOrder.id)"><a><i class="fa fa-print"></i>Print</a></li>
+            <li ng-show="Navigation.searchentity && paymentcount>0" style="cursor:pointer" ng-click="SavePayment()"><a><i class="fa fas fa-edit"></i>Payment</a></li>
+            <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="SearchOrders()"><a><i class="fa fas fa-search-plus"></i>Search</a></li>
+        </ol>
+        <ol class="breadcrumb" ng-show="ViewMode == 'SEARCH'">
+            <li ng-show="Navigation.create" style="cursor:pointer" ng-click="New()"><a><i class="fa fa-file"></i>New</a></li>
+            <li ng-show="Navigation.save && UserInfo.p_STORETAILORINGORDER.view && !TailoringOrder.IsDelivery" style="cursor:pointer" ng-click="Save()"><a><i class="fa fa-save"></i>Save</a></li>
+            <li ng-show="UserInfo.p_STORETAILORINGDELIVERY.view && TailoringOrder.IsDelivery" ng-click="Deliver()" style="cursor:pointer"><a><i class="fa fa-arrow-up"></i>Save Delivery</a></li>
+
+            <li ng-show="Navigation.edit" style="cursor:pointer" ng-click="ViewMode = 'INBOX'"><a><i class="fa fa-backward"></i>Inbox</a></li>
+            <li ng-show="Navigation.delete" style="cursor:pointer" ng-click=""><a><i class="fa fa-trash"></i>Delete</a></li>
+            <li ng-show="Navigation.search" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i>Search</a></li>
+            <li ng-show="Navigation.print" style="cursor:pointer" ng-click=""><a><i class="fa fa-print"></i>Print</a></li>
+            <li ng-show="Navigation.searchentity && paymentcount>0" style="cursor:pointer" ng-click="SavePayment()"><a><i class="fa fas fa-edit"></i>Payment</a></li>
+            <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="SearchOrders()"><a><i class="fa fas fa-search-plus"></i>Search</a></li>
+        </ol>
+
+    </section>
+    <!-- Main content -->
+    <section class="content">
+
+        <div class="box box-primary" id="searchBox" ng-show="ViewMode == 'UNBILLED'">
+            <div class="box-body">
+                <div class="col-md-12 no-padding">
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Order Company</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <select class="form-control" select2='' ng-model="SearchCondition.companyid" style="width: 100%;"
+                                    options="item.id as item.name for item in BuyingCompany track by item.id"></select>
+                        </div>
+                    </div>
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Order Location</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <select class="form-control" select2='' ng-model="SearchCondition.locationid" style="width: 100%;"
+                                    options="item.id as item.name for item in LocationList track by item.id"></select>
+                        </div>
+                    </div>
+
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Order Date</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <input type="text" class="form-control pull-right input-sm"
+                                   daterange="SearchCondition.fromdate,SearchCondition.todate">
+
+                        </div>
+                    </div>
+                </div>
+
+
+                <div class="col-md-12 no-padding">
+                    <div class="col-md-12 no-padding" id="gridUnbilledContainer">
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="box box-primary" id="searchBox" ng-show="ViewMode == 'INBOX'">
+            <div class="box-body">
+                <div class="col-md-12 no-padding">
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Order Company</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <select class="form-control" select2='' ng-model="SearchCondition.companyid" style="width: 100%;"
+                                    options="item.id as item.name for item in BuyingCompany track by item.id"></select>
+                        </div>
+                    </div>
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Order Location</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <select class="form-control" select2='' ng-model="SearchCondition.locationid" style="width: 100%;"
+                                    options="item.id as item.name for item in LocationList track by item.id"></select>
+                        </div>
+                    </div>
+
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Order Date</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <input type="text" class="form-control pull-right input-sm"
+                                   daterange="SearchCondition.fromdate,SearchCondition.todate">
+
+                        </div>
+                    </div>
+
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Stitching Item</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <select class="form-control" select2='' style="width: 100%;"
+                                    options="item.id as item.name for item in ProductChargeList track by item.id"
+                                    ng-model="SelectedTailoringitems.measurementid"
+                                    ng-change="UpdateMeasureConfig()"></select>
+                        </div>
+                    </div>
+
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Tailor</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <select class="form-control" select2='Select Product'
+                                    style="width: 100%;"
+                                    options="item.id as item.name for item in Tailors track by item.id"
+                                    ng-model="SearchCondition.tailorid"></select>
+                        </div>
+                    </div>
+
+                    <div class="col-md-2 no-padding">
+                        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Status</label>
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <div class="input-group input-group-sm" style="width:100%">
+                                <select class="form-control" select2='' ng-model="SearchCondition.status" style="width: 100%;"
+                                        options="item.id as item.name for item in StatusList track by item.id" focusid="statusid"></select>
+                                <span class="input-group-btn" style="width:20px">
+                                    <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="SearchInbox()">
+                                        <i class="fa fa-search"></i>&nbsp;Search
+                                    </button>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+
+                <div class="col-md-12 no-padding">
+                    <div class="col-md-12 no-padding" id="gridInboxContainer">
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="box box-primary" id="searchBox" ng-show="ViewMode == 'SEARCH'">
+            <div class="box-body">
+                <div class="col-md-4">
+                    <div class="col-md-12 no-padding">
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Order Company</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="SearchCondition.companyid" style="width: 100%;"
+                                        options="item.id as item.name for item in BuyingCompany track by item.id"
+                                        focusonenter="locationid"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Order Location</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="SearchCondition.locationid" style="width: 100%;"
+                                        options="item.id as item.name for item in LocationList track by item.id" focusid="locationid"
+                                        onkeyenter="focusconditiononenter(system_tailoringunits,'stlocationid','daterange')"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-show="system_tailoringunits">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Stitching Location</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="SearchCondition.stitchinglocationid" style="width: 100%;"
+                                        options="item.id as item.name for item in TailoringUnit track by item.id" focusid="stlocationid" focusonenter="daterange"></select>
+                            </div>
+                        </div>
+
+                        <!--<div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Supplier</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="TailoringOrder.supplierid" style="width: 100%;"
+                                        options="item.id as item.name for item in Suppliers track by item.id" focusid="supplier" focusonenter="daterange"></select>
+                            </div>
+                        </div>-->
+
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 control-label">Order Date</label>
+                            <div class="col-md-8 col-sm-8">
+                                <input type="text" class="form-control pull-right input-sm"
+                                       daterange="SearchCondition.fromdate,SearchCondition.todate" focusid="daterange" focusonenter="statusid">
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 control-label">Delivery Date</label>
+                            <div class="col-md-8 col-sm-8">
+                                <input type="text" class="form-control pull-right input-sm"
+                                       daterange="SearchCondition.expfromdate,SearchCondition.exptodate" focusid="daterange" focusonenter="statusid">
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-hide="SearchCondition.status==6 || SearchCondition.status==7">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 control-label">Customer Contact No</label>
+                            <div class="col-md-8 col-sm-8">
+                                <input method="text" class="form-control input-sm" style="width: 100%;" ng-model="SearchCondition.customermobile">
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15" ng-hide="SearchCondition.status==6 || SearchCondition.status==7">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 control-label">Order No</label>
+                            <div class="col-md-8 col-sm-8">
+                                <input method="text" class="form-control input-sm" style="width: 100%;" ng-model="SearchCondition.entryno">
+                            </div>
+                        </div>
+                        <div class="row row-padbot-15" ng-hide="SearchCondition.status==6 || SearchCondition.status==7">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 control-label">Order Ref No</label>
+                            <div class="col-md-8 col-sm-8">
+                                <input method="text" class="form-control input-sm" style="width: 100%;" ng-model="SearchCondition.orderno">
+                            </div>
+                        </div>
+
+
+                        <div class="row row-padbot-15" ng-show="SearchCondition.status==6 || SearchCondition.status==7">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group control-label">Tailor</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='Select Product'
+                                        style="width: 100%;"
+                                        options="item.id as item.name for item in Tailors track by item.id"
+                                        ng-model="SearchCondition.tailorid"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group control-label">Status</label>
+                            <div class="col-md-8 col-sm-8">
+                                <div class="input-group input-group-sm" style="width:100%">
+                                    <select class="form-control" select2='' ng-model="SearchCondition.status" style="width: 100%;"
+                                            options="item.id as item.name for item in StatusList track by item.id" focusid="statusid"></select>
+                                    <span class="input-group-btn" style="width:20px">
+                                        <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="SearchOrders()">
+                                            <i class="fa fa-search"></i>&nbsp;Search
+                                        </button>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+                <div class="col-md-8 no-padding">
+                    <div class="col-md-12 no-padding" id="gridContainer">
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="box box-purple" ng-show="ViewMode == 'CREATE'">
+            <div class="box-body">
+                <div class="col-md-12 col-sm-12 no-padding">
+
+                    <div class="col-md-4 col-sm-4">
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Order Company</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="TailoringOrder.companyid" style="width: 100%;"
+                                        options="item.id as item.name for item in BuyingCompany track by item.id"
+                                        focusid="companyid" focusonenter="locationid"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Order Location</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="TailoringOrder.locationid" style="width: 100%;"
+                                        options="item.id as item.name for item in LocationList track by item.id" focusid="locationid"
+                                        onkeyenter="focusconditiononenter(system_tailoringunits,'stitchinglocationid','orderno')"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15" ng-show="system_tailoringunits">
+                            <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Stitching Location</label>
+                            <div class="col-md-8 col-sm-8">
+                                <select class="form-control" select2='' ng-model="TailoringOrder.stitchinglocationid" style="width: 100%;"
+                                        options="item.id as item.name for item in TailoringUnit track by item.id" focusid="stitchinglocationid" focusonenter="orderno"></select>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="col-md-4 form-group required control-label">Order/Entry No</label>
+                            <div class="col-md-8">
+                                <div class="col-md-6 no-padding">
+                                    <input method="text" class="form-control input-sm" style="width: 100%;" ng-model="TailoringOrder.orderno" focusid="orderno" focusonenter="orderdate">
+                                </div>
+                                <div class="col-md-6 no-padding">
+                                    <input method="text" class="form-control input-sm" readonly="readonly" style="width: 100%;" ng-model="TailoringOrder.entryno">
+                                </div>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="col-md-4 form-group required control-label">Order/Delivery Date</label>
+                            <div class="col-md-8">
+                                <div class="col-md-6 no-padding">
+                                    <input type="text" class="input-sm form-control pull-right " datemodule="TailoringOrder.receivedon" ng-model="TailoringOrder.receivedon"
+                                           ng-change="changedexpectedon()"
+                                           focusid="orderdate" focusonenter="deliverydate">
+                                </div>
+                                <div class="col-md-6 no-padding">
+                                    <input type="text" class="input-sm form-control pull-right " datemodule="TailoringOrder.expectedon" ng-model="TailoringOrder.expectedon" focusid="deliverydate" focusonenter="mobileno">
+                                </div>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+
+                            <label for="inpu`tEmail3" class="col-sm-4 col-md-4 required control-label">Mobile No</label>
+                            <div class="col-md-8 col-sm-8">
+
+                                <div class="input-group input-group-sm">
+                                    <input type="text" class="form-control required input-sm" focusid="mobileno"
+                                           ng-model="TailoringOrder.customermobile" onkeyenter="SearchCustomer()">
+                                    <span class="input-group-btn">
+                                        <button class="btn btn-sm btn-primary btn-box" ng-click="SearchCustomer()"><i class="fa fa-search"></i></button>
+                                    </span>
+                                </div>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15 no-padding">
+
+                            <label for="inputEmail3" class="col-md-4 form-group required control-label">Name</label>
+                            <div class="col-md-8">
+                                <input method="text" class="form-control input-sm" style="width: 100%;"
+                                       ng-model="TailoringOrder.customername"
+                                       focusid="customername" focusonenter="notes">
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15">
+                            <label for="inputEmail3" class="col-md-4 form-group control-label">Remark</label>
+                            <div class="col-md-8">
+                                <textarea class="form-control input-sm" rows="2"
+                                          ng-model="TailoringOrder.notes"
+                                          focusid="notes" focusonenter="receivedby"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <label for="inputEmail3" class="col-md-4 form-group control-label">Address</label>
+                            <div class="col-md-8">
+                                <textarea class="form-control input-sm" rows="2"
+                                          ng-model="TailoringOrder.customeraddress"
+                                          focusid="customeraddress" focusonenter="receivedby"></textarea>
+                            </div>
+
+                        </div>
+                        <div class="row row-padbot-15 no-padding">
+
+                            <label for="inputEmail3" class="col-md-4 form-group control-label">Received By</label>
+                            <div class="col-md-8">
+                                <select class="form-control" select2='Select Product'
+                                        style="width: 100%;"
+                                        options="item.id as item.name for item in Employees track by item.id"
+                                        ng-model="TailoringOrder.receivedby"
+                                        focusid="receivedby" focusonenter="measurementid"></select>
+                            </div>
+
+                        </div>
+
+                        <div class="row row-padbot-15">
+
+                            <div class="col-md-12 no-padding">
+                                <label for="inputEmail3" class="col-md-4 col-sm-4 form-group control-label"><strong>Barcode Items</strong></label>
+
+                                <div class="col-md-3 col-sm-3" style="padding-right:0px">
+                                    <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="Barcode" style="width:100%"
+                                           ng-model="SelectedTailoringitems.barcode" focusid="barcode" focusonenter="meter">
+                                </div>
+                                <div class="col-md-2 col-sm-2 no-padding">
+                                    <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="Meter" style="width:100%" ng-model="SelectedTailoringitems.meter" focusid="meter" focusonenter="pcs">
+                                </div>
+                                <div class="col-md-3 col-sm-2" style="padding-left:0px">
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="PCs" style="width:100%"
+                                               onkeyenter="AddBarcode()"
+                                               ng-model="SelectedTailoringitems.pcs" focusid="pcs">
+                                        <span class="input-group-btn">
+                                            <button class="btn btn-sm btn-primary btn-box" ng-click="AddBarcode()"><i class="fa fa-plus"></i></button>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-12" id="barcodeContainer">
+
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-md-8 col-sm-8">
+                        <div class="col-md-12 col-sm-12 no-padding" ng-hide="TailoringOrder.IsDelivery">
+
+                            <div class="col-md-6 no-padding">
+                                <div class="row row-padbot-15">
+                                    <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Product</label>
+                                    <div class="col-md-8 col-sm-8">
+                                        <select class="form-control" select2='' style="width: 100%;" focusid="productid" focusonenter="sourcemeter"
+                                                options="item.id as item.name for item in Products track by item.id"
+                                                ng-model="SelectedTailoringitems.sourceproductid"></select>
+                                    </div>
+                                </div>
+                                <div class="row row-padbot-15">
+                                    <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Meter (Total)</label>
+                                    <div class="col-md-8 col-sm-8">
+                                        <div class="col-md-4 no-padding">
+                                            <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SelectedTailoringitems.sourcemeter" focusid="sourcemeter" focusonenter="sourceqty">
+                                        </div>
+                                        <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Piece (Nos)</label>
+                                        <div class="col-md-4 col-sm-4  no-padding">
+                                            <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SelectedTailoringitems.sourceqty" focusid="sourceqty" focusonenter="expectedqty">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="row row-padbot-15">
+                                    <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Delivery Qty</label>
+
+                                    <div class="col-md-8 col-sm-8">
+                                        <div class="col-md-4 no-padding">
+                                            <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" ng-model="SelectedTailoringitems.expectedqty" focusid="expectedqty" focusonenter="designname">
+                                        </div>
+                                        <label for="inputEmail3" class="col-md-4 col-sm-4 form-group control-label">Design No</label>
+                                        <div class="col-md-4 col-sm-4  no-padding">
+                                            <input type="text" class="form-control input-sm" id="inputEmail3" placeholder="" style="width:100%" ng-model="SelectedTailoringitems.designname" focusid="designname" focusonenter="sourceproductid">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row row-padbot-15">
+                                    <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Stitching Item</label>
+                                    <div class="col-md-8 col-sm-8">
+                                        <select class="form-control" select2='' style="width: 100%;" focusid="sourceproductid"
+                                                options="item.id as item.name for item in ProductChargeList track by item.id"
+                                                ng-model="SelectedTailoringitems.measurementid"
+                                                ng-change="UpdateMeasureConfig()"></select>
+                                    </div>
+                                </div>
+
+
+
+                            </div>
+                            <div class="col-md-6">
+                                <div class="col-md-12 no-padding">
+                                    <div class="col-md-6 no-padding" ng-repeat="item in SelectedTailoringitems.measurement">
+                                        <label>{{item.key}}</label>
+
+                                        <div class="col-md-12 no-padding">
+                                            <input type="text"
+                                                   focusid="{{'mesmnt_'+$index}}"
+                                                   class="form-control input-sm" id="inputEmail3" placeholder=""
+                                                   ng-model="item.value">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-12 col-sm-12 no-padding">
+                            <div class="col-md-12 no-padding">
+                                <label style="padding-top:2px;padding-left:0px;margin-top:0px;margin-left:0px"><b>Stitching Order Items</b></label>
+                                <!--<div class="pull-right">
+                                    <button type="button" class="btn-success btn btn-xs" ng-hide="ShowTailor" ng-click="ShowTailor=true"
+                                            data-widget="delete" data-toggle="tooltip" title="Delete">
+                                        Tailor
+                                    </button>
+                                    <button type="button" class="btn-danger btn btn-xs" ng-show="ShowTailor" ng-click="ShowTailor=false"
+                                            data-widget="delete" data-toggle="tooltip" title="Delete">
+                                        Cancel
+                                    </button>
+                                    <button type="button" class="btn-primary btn btn-xs" ng-show="ShowTailor" ng-click="UpdateTailor()"
+                                            data-widget="delete" data-toggle="tooltip" title="Delete">
+                                        Save
+                                    </button>
+                                </div>-->
+
+
+                                <div class="col-md-5 pull-right no-padding">
+                                    <label for="inputEmail3" class="col-md-4 col-sm-4 form-group required control-label">Tailor</label>
+                                    <div class="col-md-8 col-sm-8 no-padding">
+
+                                        <div class="input-group input-group-sm">
+                                            
+                                                <select class="form-control" select2='Select Tailor'
+                                                        style="width: 100%;"
+                                                        options="item.id as item.name for item in Tailors track by item.id"
+                                                        ng-model="SelectedTailoringitems.tailorid"></select>
+                                            
+                                            <span class="input-group-btn">
+                                                <button class="btn btn-sm btn-primary btn-box" ng-click="AddItems()">
+                                                    <i class="fa fa-plus"></i> Add
+                                                </button>
+                                            </span>
+                                        </div>
+
+                                    </div>
+                                </div>
+
+                            </div>
+
+                            <div class="row row-padbot-15">
+                                <div class="col-md-12" style="padding-top:10px" id="itemgrid">
+
+                                    <!--<table fixed-header="160px" class="fixed_table" additionalheight="280">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:140px">Product</th>
+                                                <th style="width:60px">Piece</th>
+                                                <th style="width:100px">Design No</th>
+
+                                                <th style="width:120px" ng-show="ShowTailor">Tailor</th>
+
+                                                <th style="width:60px" ng-hide="ShowTailor">Qty</th>
+                                                <th style="width:60px" ng-hide="ShowTailor">O.Qty</th>
+                                                <th style="width:60px" ng-hide="ShowTailor">In.Qty</th>
+                                                <th style="width:60px" ng-hide="ShowTailor">D.Qty</th>
+                                                <th style="width:120px" ng-hide="ShowTailor">Measurement</th>
+                                                <th style="width:100px" ng-hide="ShowTailor || TailoringOrder.IsDelivery">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr ng-repeat="item in TailoringOrder.Tailoringitems">
+                                                <td>{{item.product}}</td>
+                                                <td>{{item.sourceqty}}</td>
+                                                <td>{{item.designname}}</td>
+                                                <td ng-show="ShowTailor">
+
+                                                    <select class="form-control" select2='Select Product'
+                                                            style="width: 100%;"
+                                                            options="item.id as item.name for item in Employees track by item.id"
+                                                            ng-model="item.tailorid"></select>
+                                                </td>
+
+                                                <td ng-hide="ShowTailor">{{item.expectedqty}}</td>
+                                                <td ng-hide="ShowTailor">{{item.issuedqty}}</td>
+                                                <td ng-hide="ShowTailor">{{item.receivedqty}}</td>
+                                                <td ng-hide="ShowTailor">{{item.deliveredqty}}</td>
+                                                <td ng-hide="ShowTailor">{{item.measurementdetails}}</td>
+
+                                                <td ng-hide="ShowTailor || TailoringOrder.IsDelivery">
+                                                    <button type="button" class="btn-danger btn btn-xs" ng-click="ManageItem('Delete',item)" data-widget="delete" data-toggle="tooltip" title="Delete">
+                                                        <i class="fa fa-trash" aria-hidden="true"></i>
+                                                    </button>
+                                                    <button type="button" class="btn-primary btn btn-xs" ng-click="ManageItem('Edit',item)"
+                                                            data-widget="edit" data-toggle="tooltip" title="Edit">
+                                                        <i class="fa fa-pencil"></i>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>-->
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-12 no-padding" ng-show="TailoringOrder.IsDelivery">
+                            <div class="col-md-12 no-padding">
+                                <b>Delivery History</b>
+                            </div>
+
+                            <div class="col-md-12" style="padding-left:0px;padding-right:0px;padding-top:10px">
+
+                                <div class="col-md-2 no-padding">
+                                    <label>Date</label>
+                                    <input type="text" class="form-control input-sm" focusid="deliveredon" focusonenter="deliveryproductid"
+                                           datemodule="TailoringOrder.deliveredon" ng-model="TailoringOrder.deliveredon">
+                                </div>
+                                <div class="col-md-3 no-padding">
+                                    <label>Product</label>
+                                    <select class="form-control" select2='Select Product' style="width: 100%;" focusid="deliveryproductid" focusonenter="receivedbycustomer"
+                                            options="item.id as item.name for item in DeliveryProducts track by item.id"
+                                            ng-model="TailoringOrder.deliveryproductid"></select>
+                                </div>
+                                <div class="col-md-2 no-padding">
+                                    <div class="col-md-12 no-padding">
+                                        <label>Customer Received</label>
+                                    </div>
+                                    <div class="col-md-12 no-padding" style="text-align: center;">
+                                        <input type="checkbox" style="display: inline-block;"
+                                               ng-model="TailoringOrder.receivedbycustomer">
+                                    </div>
+                                </div>
+                                <div class="col-md-2 no-padding">
+                                    <div class="col-md-12 no-padding">
+                                        <label>Received By</label>
+                                    </div>
+                                    <div class="col-md-12 no-padding">
+                                        <input type="text" class="form-control input-sm" focusid="receivedby" focusonenter="delieryqty"
+                                               ng-model="TailoringOrder.receivedcustomer">
+                                    </div>
+                                </div>
+                                <div class="col-md-3 no-padding">
+                                    <label>Qty</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control input-sm"
+                                               focusid="delieryqty"
+                                               ng-model="TailoringOrder.delieryqty" onkeyenter="AddDelivery()">
+                                        <span class="input-group-btn">
+                                            <button class="btn btn-sm btn-primary btn-box" ng-click="AddDelivery()">
+                                                <i class="fa fa-plus"></i>
+                                            </button>
+                                        </span>
+                                    </div>
+                                </div>
+
+                            </div>
+
+                            <div class="col-md-12" style="padding-top:10px;padding-left:0px;padding-right:0px">
+                                <table fixed-header="150px" class="fixed_table" additionalheight="420">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:100px">Date</th>
+                                            <th style="width:100px">Product</th>
+                                            <th style="width:100px">Received By</th>
+                                            <th style="width:100px">
+                                                Delivery
+                                            </th>
+                                            <th style="width:50px">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr ng-repeat="item in TailoringOrder.TailoringDelivery">
+                                            <td>{{item.deliveredon|date:'dd-MM-yyyy hh:MM:ss'}}</td>
+                                            <td>
+                                                {{item.product}}
+                                            </td>
+                                            <td>
+                                                {{item.receivedby}}
+                                            </td>
+                                            <td>
+                                                {{item.deliveredqty}}
+                                            </td>
+                                            <td>
+                                                <button type="button" class="btn-danger btn btn-xs btn-flat" ng-show="UserInfo.p_STORETAILORINGDELIVERY.delete"
+                                                        ng-click="ManageItem('DeleteDelivery',item)"
+                                                        data-widget="delete" data-toggle="tooltip" title="Delete">
+                                                    <i class="fa fa-trash" aria-hidden="true"></i>
+                                                </button>
+
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+
+
+            </div>
+
+        </div>
+
+    </section>
+    <!-- /.content -->
+</div>
+<!-- /.content-wrapper -->
+
+
+<script type="text/ng-template" id="ShowMeasurement">
+    <div class="ngdialog-message">
+        <div class="col-md-12 no-padding" style="font-size:larger;border-bottom:2px solid grey">
+            {{Tailoringitem.product}}/{{Tailoringitem.measurementname}}/{{Tailoringitem.designname}}
+        </div>
+
+        <div class="col-md-6 no-padding" ng-repeat="item in MeasurementList">
+            <label>{{item.key}}</label>
+            <div>
+                <input type="text" style="width:100%" class="form-control input-sm" id="inputEmail3"
+                       readonly
+                       ng-model="item.value">
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="pull-left" style="font-size:larger;margin-top:10px">
+            {{Tailoringitem.receivedqty}}/{{Tailoringitem.expectedqty}}
+        </div>
+        <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+
+<script type="text/ng-template" id="AssignTailor">
+    <div class="ngdialog-message">
+
+        <label for="inputEmail3" class="col-md-12 col-sm-12 no-padding control-label">Tailor</label>
+        <div class="col-md-12 col-sm-12 no-padding">
+            <select class="form-control" select2='Select Product'
+                    style="width: 100%;"
+                    options="item.id as item.name for item in Tailors track by item.id"
+                    ng-model="tailorid"></select>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="Change()">Change</button>
+        <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="Deliveredqty">
+    <div class="ngdialog-message">
+
+        <div class="col-md-12 no-padding" ng-show="showqty">
+            <label for="inputEmail3" class="col-md-4 col-sm-4 no-padding control-label">Delivered Qty</label>
+            <div class="col-md-8 col-sm-8 no-padding">
+                <input type="text" style="width:100px" class="form-control input-sm"
+                       ng-model="Delivery.deliveredqty">
+            </div>
+        </div>
+
+        <div class="col-md-12 no-padding">
+            <div class="col-md-4 no-padding">
+                <label>Customer Received</label>
+            </div>
+            <div class="col-md-8 no-padding">
+                <input type="checkbox"
+                       ng-model="Delivery.receivedbycustomer">
+            </div>
+        </div>
+        <div class="col-md-12 no-padding">
+            <div class="col-md-4 no-padding">
+                <label>Received By</label>
+            </div>
+            <div class="col-md-8 no-padding">
+                <input type="text" class="form-control input-sm"
+                       ng-model="Delivery.receivedby">
+            </div>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="Change()">Change</button>
+        <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="Payment">
+    <div class="ngdialog-message">
+
+        <div class="col-md-12 no-padding" id="dlgpaymentContainer">
+
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-8 no-padding">
+
+            <div class="col-md-12 no-padding">
+                <div class="col-md-6 no-padding" style="font-size:larger">
+                    <div class="pull-left col-md-12 no-padding">Company</div>
+                    <select class="form-control" select2='Select Product'
+                            style="width: 100%;"
+                            options="item.id as item.name for item in BuyingCompany track by item.id"
+                            ng-model="companyid"></select>
+                </div>
+                <div class="col-md-6 no-padding" style="font-size:larger">
+                    <div class="pull-left col-md-12 no-padding">Location</div>
+                    <select class="form-control" select2='Select Product'
+                            style="width: 100%;"
+                            options="item.id as item.name for item in LocationList track by item.id"
+                            ng-model="locationid"></select>
+                </div>
+            </div>
+
+            <div class="col-md-12 no-padding">
+                <div class="col-md-4 no-padding" style="font-size:larger">
+                    <div class="pull-left col-md-12 no-padding">Mode of Payment</div>
+                    <select class="form-control" select2='Select Product'
+                            style="width: 100%;"
+                            options="item.id as item.name for item in PaymentModes track by item.id"
+                            ng-model="paymode"></select>
+                </div>
+                <div class="col-md-4 no-padding" style="font-size:larger">
+                    <div class="pull-left col-md-12 no-padding">Date</div>
+                    <input type="text" class="input-sm form-control pull-right "
+                           datemodule="pdate" ng-model="pdate">
+                </div>
+
+                <div class="col-md-4 no-padding" style="font-size:larger">
+                    <div class="pull-left col-md-12 no-padding">Amount</div>
+                    <input type="text" class="form-control input-sm" ng-disabled="true" ng-model="pamt" style="width:100%" />
+                </div>
+            </div>
+
+
+        </div>
+        
+        <div class="col-md-4">
+            <div style="margin-top:65px">
+                <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="Save()">Save</button>
+                <button type="button" style="margin-top:10px" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+            </div>
+        </div>
+
+    </div>
+</script>

@@ -1,0 +1,814 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper dp-page">
+    <!-- Content Header (Page header) -->
+    <section class="content-header dp-header">
+        <h1 class="dp-page-title">
+            <a href back-button title="Back"><i class="fa fa-arrow-left"></i></a>
+            <span>Warehouse / Direct Purchase</span>
+        </h1>
+        <ol class="breadcrumb dp-action-bar">
+            <li ng-show="Navigation.create" ng-click="New()">
+                <a><i class="fa fa-file-o"></i><span>New</span></a>
+            </li>
+            <li ng-show="Navigation.create" ng-click="ManageAttribute()">
+                <a><i class="fa fa-plus-circle"></i><span>Attributes</span></a>
+            </li>
+            <li ng-show="Navigation.save" ng-click="Save()">
+                <a><i class="fa fa-save"></i><span>Save</span></a>
+            </li>
+            <li ng-show="Navigation.create" ng-click="LastSaved()">
+                <a><i class="fa fa-history"></i><span>Last Saved</span></a>
+            </li>
+            <li ng-show="Navigation.search" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')">
+                <a><i class="fa fa-search"></i><span>Search</span></a>
+            </li>
+            <li ng-show="Navigation.edit" ng-click="SwitchPanel();Navigation.SetMode('EDIT')">
+                <a><i class="fa fa-backward"></i><span>Back</span></a>
+            </li>
+            <li ng-show="Navigation.print" ng-click="PrintDirect()">
+                <a><i class="fa fa-print"></i><span>Print</span></a>
+            </li>
+            <li ng-show="Navigation.searchentity" ng-click="Search()">
+                <a><i class="fa fa-search-plus"></i><span>Search</span></a>
+            </li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content dp-content">
+        <!-- Entry Workspace -->
+        <div class="dp-entry-shell" ng-hide="ShowSearch">
+            <!-- Left Panel: Invoice Details (~25%) -->
+            <aside class="dp-left-panel">
+                <!-- Document Type + PO No + Cyan + -->
+                <div class="dp-po-strip">
+                    <select class="input-sm form-control dp-ptype-select"
+                            ng-model="Invoice.ptype"
+                            ng-change="producttypeChange()"
+                            ng-options="item.id as item.name for item in ProductTypes track by item.id"
+                            select2="Type"
+                            focusid="ptype" focusenter="sno"></select>
+                    <div class="dp-po-input-group">
+                        <input type="text" class="input-sm form-control"
+                               ng-readonly="AutoCalculation" placeholder="PO No"
+                               ng-model="Invoice.pono"
+                               onkeyenter="SearchPO(false)"
+                               focusid="pono"
+                               selectAllOnFocus="true">
+                        <button type="button" class="btn dp-cyan-btn" title="Lookup PO" ng-click="SearchPO(true)">
+                            <i class="fa fa-plus"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Invoice Details Card -->
+                <div class="dp-invoice-card">
+                    <div class="dp-section-heading">Invoice Details</div>
+                    <div class="dp-invoice-scroll">
+                        <!-- Row: LR No | LR Date | Bundles -->
+                        <div class="dp-grid-3">
+                            <div class="dp-field">
+                                <label>LR No</label>
+                                <input type="text" class="form-control input-sm"
+                                       focusid="first" focusonenter="lrdate"
+                                       ng-model="Invoice.lrno">
+                            </div>
+                            <div class="dp-field">
+                                <label>LR Date</label>
+                                <input type="text" class="form-control input-sm"
+                                       focusid="lrdate" focusonenter="companyid"
+                                       datemodule="Invoice.lrdate" ng-model="Invoice.lrdate" id="datepicker">
+                            </div>
+                            <div class="dp-field">
+                                <label>Bundles</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-model="Invoice.bundles" focusid="bundle" focusonenter="invoiceno">
+                            </div>
+                        </div>
+
+                        <!-- Row: Company + LastEntryNo -->
+                        <div class="dp-field">
+                            <div class="dp-label-row">
+                                <label>Company</label>
+                                <span class="dp-last-entry">{{LastEntryNo}}</span>
+                            </div>
+                            <select class="form-control input-sm" select2="Company"
+                                    options="item.id as item.name for item in BuyingCompany track by item.id"
+                                    ng-model="Invoice.companyid" focusid="companyid"
+                                    ng-change="CompanyChanged(true)"></select>
+                        </div>
+
+                        <!-- Row: Retail Location | Transport -->
+                        <div class="dp-grid-2">
+                            <div class="dp-field">
+                                <label>Retail Location</label>
+                                <select class="form-control input-sm" select2="Location"
+                                        options="item.id as item.name for item in RetialLocations track by item.id"
+                                        ng-model="Invoice.retaillocationid" focusid="locationid"
+                                        focusonenter="transportid"></select>
+                            </div>
+                            <div class="dp-field">
+                                <label>Transport</label>
+                                <select class="form-control input-sm" select2="Transport"
+                                        options="item.id as item.name for item in Transport track by item.id"
+                                        ng-model="Invoice.transportid" focusid="transportid"
+                                        focusonenter="bundle"></select>
+                            </div>
+                        </div>
+
+                        <!-- Row: Invoice No | Invoice Date -->
+                        <div class="dp-grid-2">
+                            <div class="dp-field">
+                                <label>Invoice No</label>
+                                <input type="text" class="form-control input-sm"
+                                       focusid="invoiceno" focusonenter="invoicedate"
+                                       ng-model="Invoice.invoiceno">
+                            </div>
+                            <div class="dp-field">
+                                <label>Invoice Date</label>
+                                <div class="dp-date-wrap">
+                                    <span class="dp-date-ico"><i class="fa fa-calendar"></i></span>
+                                    <input type="text" class="form-control input-sm"
+                                           focusid="invoicedate" focusonenter="supplierid"
+                                           datemodule="Invoice.invoicedate" ng-model="Invoice.invoicedate" id="invdatepicker">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Row: Supplier | IGST | I.Disnt -->
+                        <div class="dp-supplier-row">
+                            <div class="dp-field dp-sup-select">
+                                <label>Supplier</label>
+                                <select class="form-control input-sm" select2="Supplier"
+                                        options="item.id as item.name for item in SupplierCompany track by item.id"
+                                        ng-model="Invoice.suppliercompanyid"
+                                        ng-change="SupplierChanged()"
+                                        focusid="supplierid"
+                                        focusonenter="isinterstatesale"></select>
+                            </div>
+                            <div class="dp-check-col">
+                                <label>IGST</label>
+                                <input type="checkbox"
+                                       focusid="isinterstatesale"
+                                       focusonenter="inclusivediscount"
+                                       ng-model="Invoice.isinterstatesale" />
+                            </div>
+                            <div class="dp-check-col">
+                                <label>I.Disnt</label>
+                                <input type="checkbox"
+                                       focusid="inclusivediscount"
+                                       focusonenter="taxid"
+                                       ng-model="Invoice.isinclusivediscount" />
+                            </div>
+                        </div>
+
+                        <!-- Divider & Tax Entry Row -->
+                        <div class="dp-divider" ng-hide="Invoice.ptype == 3"></div>
+                        <div class="dp-tax-entry-row" ng-hide="Invoice.ptype == 3">
+                            <div class="dp-field dp-tax-type">
+                                <label>Tax Type</label>
+                                <select class="form-control input-sm" select2="Tax"
+                                        ng-options="item.code as item.name for item in PurchaseTax track by item.code"
+                                        ng-model="InvoiceTaxItem.taxcode"
+                                        ng-change="taxablevaluechanged()"
+                                        focusid="taxid" focusonenter="addtaxvalue"></select>
+                            </div>
+                            <div class="dp-field">
+                                <label>Value</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       onkeyenter="CheckTaxValue($event)"
+                                       ng-model="InvoiceTaxItem.taxablevalue"
+                                       ng-change="taxablevaluechanged(false)"
+                                       focusid="addtaxvalue" focusonenter="adddiscount">
+                            </div>
+                            <div class="dp-field">
+                                <label>Discount</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-change="taxablevaluechanged(true)"
+                                       onkeyenter="AddTaxItem()"
+                                       focusid="adddiscount"
+                                       ng-model="InvoiceTaxItem.discount">
+                            </div>
+                            <div class="dp-field">
+                                <label>Tax</label>
+                                <div class="dp-tax-add-group">
+                                    <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                           ng-change="taxablevaluechanged(true)"
+                                           onkeyenter="AddTaxItem()"
+                                           ng-model="InvoiceTaxItem.taxamount"
+                                           focusid="tax" focusonenter="billvalue">
+                                    <button type="button" class="btn dp-tax-add-btn" title="Add Tax Slab" ng-click="AddTaxItem()">
+                                        <i class="fa fa-plus"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tax Summary Mini Table -->
+                        <div class="dp-tax-table-wrap" ng-hide="Invoice.ptype == 3">
+                            <table class="dp-tax-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tax %</th>
+                                        <th>Taxable</th>
+                                        <th>Discount</th>
+                                        <th>Tax</th>
+                                        <th style="width:42px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="item in Invoice.Lrinvoicetaxitems track by $index" ng-style="item.style">
+                                        <td>
+                                            <button type="button" class="btn btn-info btn-xs dp-tbl-btn" ng-click="EditArrayItem(item)" title="Edit Tax Type">
+                                                <i class="fa fa-edit"></i>
+                                            </button>
+                                            <span>{{item.display}}</span>
+                                        </td>
+                                        <td class="dp-td-num">{{item.amounton}}</td>
+                                        <td class="dp-td-num">{{item.discount}}</td>
+                                        <td class="dp-td-num">{{item.taxamount}}</td>
+                                        <td class="dp-td-actions">
+                                            <button type="button" class="btn btn-xs btn-danger dp-tbl-btn" ng-click="DeleteArrayItem(item,Invoice.Lrinvoicetaxitems)" title="Delete">
+                                                <i class="fa fa-trash-o"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Bottom Calculated Summary Rows -->
+                        <div class="dp-grid-3">
+                            <div class="dp-field">
+                                <label>Bill Value</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-readonly="true" ng-model="Invoice.billvalue"
+                                       focusid="billvalue" focusonenter="otherchange">
+                            </div>
+                            <div class="dp-field">
+                                <label>Charges</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-model="Invoice.otheramount" ng-change="ComputeTaxTotal()"
+                                       focusid="otherchange" focusonenter="taxvalue">
+                            </div>
+                            <div class="dp-field">
+                                <label>Tax</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-readonly="true" ng-model="Invoice.taxamount"
+                                       focusid="taxvalue" focusonenter="purdisc">
+                            </div>
+                        </div>
+
+                        <div class="dp-grid-3">
+                            <div class="dp-field">
+                                <label>Pur. Discnt %</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-model="Invoice.purchasediscountpercentage" ng-readonly="true"
+                                       focusid="purdisc" focusonenter="purchasedisc">
+                            </div>
+                            <div class="dp-field">
+                                <label>Pur. Discnt</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-model="Invoice.purchasediscount" ng-readonly="true"
+                                       focusid="purchasedisc" focusonenter="gross">
+                            </div>
+                            <div class="dp-field">
+                                <label>Total</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-readonly="true" ng-model="Invoice.totalamount"
+                                       focusid="gross" focusonenter="cashdiscountperc">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Right Panel: Purchase Entry + Grid + Bottom Totals (~75%) -->
+            <div class="dp-right-panel">
+                <!-- Horizontal Purchase Entry Row -->
+                <div class="dp-entry-strip-card">
+                    <!-- UAN/GLN Mode (ptype == 1) -->
+                    <div class="dp-entry-scroll" ng-show="Invoice.ptype == 1">
+                        <div class="dp-entry-row dp-entry-row-alt">
+                            <div class="dp-cell dp-cell-sno">
+                                <label>S. No</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="S. No"
+                                       ng-model="ItemDetails.sno" focusid="hsno" focusonenter="hserialno">
+                            </div>
+                            <div class="dp-cell dp-cell-md">
+                                <label>UAN/GLN</label>
+                                <input type="text" placeholder="UAN/EAN/GLN" class="form-control input-sm"
+                                       ng-model="ItemDetails.Details.serialno" focusid="hserialno" focusonenter="hhsn"
+                                       onkeyenter="SerialNoEntered($event)" />
+                            </div>
+                            <div class="dp-cell dp-cell-lg">
+                                <label>Detail</label>
+                                <input type="text" placeholder="Description" class="form-control input-sm"
+                                       ng-readonly="true" ng-model="ItemDetails.Details.sellingname" />
+                            </div>
+                            <div class="dp-cell dp-cell-hsn">
+                                <label>HSN</label>
+                                <input type="text" class="input-sm form-control" placeholder="HSN" ng-change="fixTax()"
+                                       focusid="hhsn" focusonenter="hbuyingqty" ng-model="ItemDetails.hsncode" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-qty">
+                                <label>Qty</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       focusid="hbuyingqty" focusonenter="freeqty" ng-model="ItemDetails.buyingqty" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-qty">
+                                <label>Free</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       focusid="freeqty" focusonenter="hbasebuyingprice" ng-model="ItemDetails.freeqty" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>Cost</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-change="ItemDetails.buyingprice=ItemDetails.basebuyingprice;fixTax(true)"
+                                       focusid="hbasebuyingprice" focusonenter="hmrp" selectAllOnFocus="true"
+                                       ng-model="ItemDetails.basebuyingprice">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>MRP</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0" ng-change="fixTax()"
+                                       focusid="hmrp" focusonenter="hsellingprice" selectAllOnFocus="true" ng-model="ItemDetails.mrp">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>Price</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-model="ItemDetails.sellingprice" focusid="hsellingprice" selectAllOnFocus="true"
+                                       onkeyenter="AddItem()">
+                            </div>
+                            <div class="dp-cell dp-cell-add">
+                                <label>&nbsp;</label>
+                                <button type="button" class="btn dp-cyan-btn" title="Add Row" ng-click="AddItem()">
+                                    <i class="fa fa-plus" ng-hide="ItemDetails.IsEditItem"></i>
+                                    <i class="fa fa-check" ng-show="ItemDetails.IsEditItem"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Product Item Mode (ptype == 2) -->
+                    <div class="dp-entry-scroll" ng-show="Invoice.ptype == 2">
+                        <div class="dp-entry-row dp-entry-row-alt">
+                            <div class="dp-cell dp-cell-sno">
+                                <label>S. No</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="S. No"
+                                       ng-model="ItemDetails.sno" focusid="gsno" focusonenter="gProductID">
+                            </div>
+                            <div class="dp-cell dp-cell-product">
+                                <label>Product</label>
+                                <select class="input-sm form-control" select2="Select Product" ng-model="ProductSearch.ProductID"
+                                        ng-change="gproductChange()" options="item.id as item.name for item in ProductList track by item.id"
+                                        focusid="gProductID"></select>
+                            </div>
+                            <div class="dp-cell dp-cell-lg">
+                                <label>Item</label>
+                                <select class="input-sm form-control" select2="Select Item" ng-model="ItemDetails.itemid"
+                                        ng-change="productItemChange()" options="item.id as item.sellingname for item in ItemList track by item.id"
+                                        focusonenter="ghsn" focusid="gitemid"></select>
+                            </div>
+                            <div class="dp-cell dp-cell-hsn">
+                                <label>HSN</label>
+                                <input type="text" class="input-sm form-control" placeholder="HSN" ng-change="fixTax()"
+                                       focusid="ghsn" focusonenter="gbuyingqty" ng-model="ItemDetails.hsncode" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-qty">
+                                <label>Qty</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       focusid="gbuyingqty" focusonenter="gfreeqty" ng-model="ItemDetails.buyingqty" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-qty">
+                                <label>Free</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       focusid="gfreeqty" focusonenter="gbasebuyingprice" ng-model="ItemDetails.freeqty" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>Cost</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-change="ItemDetails.buyingprice=ItemDetails.basebuyingprice;fixTax(true)"
+                                       focusid="gbasebuyingprice" focusonenter="gmrp" selectAllOnFocus="true"
+                                       ng-model="ItemDetails.basebuyingprice">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>MRP</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0" ng-change="fixTax()"
+                                       focusid="gmrp" focusonenter="gsellingprice" selectAllOnFocus="true" ng-model="ItemDetails.mrp">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>Price</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-model="ItemDetails.sellingprice" focusid="gsellingprice" selectAllOnFocus="true"
+                                       onkeyenter="AddItem()">
+                            </div>
+                            <div class="dp-cell dp-cell-add">
+                                <label>&nbsp;</label>
+                                <button type="button" class="btn dp-cyan-btn" title="Add Row" ng-click="AddItem()">
+                                    <i class="fa fa-plus" ng-hide="ItemDetails.IsEditItem"></i>
+                                    <i class="fa fa-check" ng-show="ItemDetails.IsEditItem"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Textile & B2B Textile Entry Row (ptype == 0 || ptype == 3) -->
+                    <div class="dp-entry-scroll" ng-show="Invoice.ptype == 0 || Invoice.ptype == 3 || Invoice.ptype == null">
+                        <div class="dp-entry-row">
+                            <div class="dp-cell dp-cell-sno">
+                                <label>S. No</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="S.No"
+                                       ng-model="ItemDetails.sno" focusid="sno" focusonenter="ProductID">
+                            </div>
+                            <div class="dp-cell dp-cell-product">
+                                <label>Product</label>
+                                <select class="input-sm form-control" select2="Select Product"
+                                        ng-model="ProductSearch.ProductID"
+                                        ng-change="productChange()"
+                                        options="item.id as item.name for item in ProductList track by item.id"
+                                        focusid="ProductID" onkeyenter="CheckFocus('brandid')"></select>
+                            </div>
+                            <div class="dp-cell dp-cell-attr">
+                                <label>Brand</label>
+                                <select class="input-sm form-control" select2="Brand"
+                                        ng-model="ItemDetails.Details.brandid"
+                                        options="item.id as item.name for item in BrandName track by item.id"
+                                        focusid="brandid" focusonenter="sizeid"></select>
+                            </div>
+                            <div class="dp-cell dp-cell-attr">
+                                <label>Size</label>
+                                <select class="input-sm form-control" select2="Size"
+                                        ng-model="ItemDetails.Details.sizeid" onkeyenter="findLastPrice()"
+                                        options="item.id as item.name for item in SizeList track by item.id"
+                                        focusid="sizeid" focusonenter="colourid" startswith="true"></select>
+                            </div>
+                            <div class="dp-cell dp-cell-attr">
+                                <label>Colour</label>
+                                <select class="input-sm form-control" select2="Colour"
+                                        ng-model="ItemDetails.Details.colourid" onkeyenter="findLastPrice()"
+                                        options="item.id as item.name for item in ColorList track by item.id"
+                                        focusid="colourid" focusonenter="designid" startswith="true"></select>
+                            </div>
+                            <div class="dp-cell dp-cell-design">
+                                <label>Design</label>
+                                <input type="text" class="input-sm form-control" placeholder="Design"
+                                       focusonenter="hsncode" ng-model="ItemDetails.designid" focusid="designid" />
+                            </div>
+                            <div class="dp-cell dp-cell-hsn">
+                                <label>HSN</label>
+                                <input type="text" class="input-sm form-control" placeholder="HSN"
+                                       ng-change="fixTax()" focusid="hsncode" focusonenter="buyingqty"
+                                       ng-model="ItemDetails.hsncode" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-qty">
+                                <label>Qty</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-change="fixTax()" focusid="buyingqty" focusonenter="basebuyingprice"
+                                       ng-model="ItemDetails.buyingqty" selectAllOnFocus="true">
+                            </div>
+                            <div class="dp-cell dp-cell-num">
+                                <label>Cost</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-change="fixTax(true)" focusid="basebuyingprice" focusonenter="margin"
+                                       selectAllOnFocus="true" ng-model="ItemDetails.basebuyingprice">
+                            </div>
+                            <div class="dp-cell dp-cell-margin">
+                                <label>Margin</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-change="marginChanged()" focusid="margin" focusonenter="sellingprice"
+                                       selectAllOnFocus="true" ng-model="ItemDetails.marginpercentage">
+                            </div>
+                            <div class="dp-cell dp-cell-rate">
+                                <label>Rate</label>
+                                <input type="text" class="input-sm form-control dp-num-input" placeholder="0"
+                                       ng-readonly="AutoCalculation" ng-model="ItemDetails.sellingprice"
+                                       ng-change="sellingpriceChange()" focusid="sellingprice"
+                                       selectAllOnFocus="true" focusonenter="mrp" onkeyenter="AddItem()">
+                            </div>
+                            <div class="dp-cell dp-cell-add">
+                                <label>&nbsp;</label>
+                                <button type="button" class="btn dp-cyan-btn" title="{{ItemDetails.IsEditItem ? 'Update Item' : 'Add Item'}}"
+                                        ng-click="AddItem()">
+                                    <i class="fa fa-plus" ng-hide="ItemDetails.IsEditItem"></i>
+                                    <i class="fa fa-check" ng-show="ItemDetails.IsEditItem"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Purchase Items Data Grid -->
+                <div class="dp-grid-card">
+                    <div id="editablegrid"></div>
+                </div>
+
+                <!-- Bottom Totals and Save Area -->
+                <div class="dp-totals-bar">
+                    <div class="dp-totals-metrics">
+                        <span class="dp-total-heading">TOTAL</span>
+                        <div class="dp-metric-item">
+                            <span class="dp-metric-label">Qty</span>
+                            <span class="dp-metric-val dp-val-brown">{{Total.buyingqty | number:0}}</span>
+                        </div>
+                        <div class="dp-metric-item">
+                            <span class="dp-metric-label">Gross</span>
+                            <span class="dp-metric-val dp-val-orange">{{Total.amount + Total.purchasediscount | number:0}}</span>
+                        </div>
+                        <div class="dp-metric-item">
+                            <span class="dp-metric-label">Discount</span>
+                            <span class="dp-metric-val dp-val-brown">{{Total.purchasediscount | number:2}}</span>
+                        </div>
+                        <div class="dp-metric-item">
+                            <span class="dp-metric-label">Tax</span>
+                            <span class="dp-metric-val dp-val-brown">{{Total.tax | number:2}}</span>
+                        </div>
+                        <div class="dp-metric-item">
+                            <span class="dp-metric-label">Net</span>
+                            <span class="dp-metric-val dp-val-green">{{Total.amount + Total.tax + GetNumber(Invoice.otheramount) | number:0}}</span>
+                        </div>
+                    </div>
+
+                    <div class="dp-status-save">
+                        <select class="input-sm form-control" select2="Status"
+                                options="item.id as item.name for item in StatusList track by item.id"
+                                ng-model="Invoice.statusid"></select>
+                        <button type="button" class="btn btn-primary btn-sm dp-save-btn"
+                                ng-disabled="SaveRequest" ng-click="Save(false)">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search Panel -->
+        <div class="dp-search-shell" ng-show="ShowSearch">
+            <aside class="dp-search-filters">
+                <div class="dp-section-heading">Search Direct Purchases</div>
+                <div class="dp-search-fields">
+                    <div class="dp-field">
+                        <label>COMPANY</label>
+                        <select class="input-sm form-control" select2="" ng-model="SearchCondition.companyid"
+                                options="item.id as item.name for item in BuyingCompany track by item.id"
+                                focusid="company" focusonenter="Supplier"></select>
+                    </div>
+                    <div class="dp-field">
+                        <label>SUPPLIER</label>
+                        <select class="input-sm form-control" select2="" ng-model="SearchCondition.supplierid"
+                                options="item.id as item.name for item in SupplierList track by item.id"
+                                focusid="Supplier" focusonenter="InvoiceDate"></select>
+                    </div>
+                    <div class="dp-field">
+                        <label>INVOICE DATE</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" daterange="SearchCondition.fromdate,SearchCondition.todate" class="input-sm form-control" focusid="InvoiceDate">
+                        </div>
+                    </div>
+                    <div class="dp-field">
+                        <label>ENTRY DATE</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" daterange="SearchCondition.entryfromdate,SearchCondition.entrytodate" class="input-sm form-control" focusid="entrydate">
+                        </div>
+                    </div>
+                    <div class="dp-field">
+                        <label>INVOICE NO</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.invoiceno" focusid="invno" />
+                    </div>
+                    <div class="dp-field">
+                        <label>LR ENTRY NO</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.lrentryno" focusid="lrentryno" />
+                    </div>
+                    <div class="dp-field">
+                        <label>DESIGN</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.designid" focusid="design" />
+                    </div>
+                    <div class="dp-field">
+                        <label>Status</label>
+                        <select class="input-sm form-control" select2="Status"
+                                options="item.id as item.name for item in StatusList track by item.id"
+                                ng-model="SearchCondition.statusid" focusid="status"></select>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </section>
+</div>
+
+<script type="text/ng-template" id="MultiSize">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="row row-padbot-15" ng-hide="isView">
+                <div class="form-group">
+                    <label for="inputEmail3" class="col-md-3 control-label">Size Detail</label>
+                    <div class=" col-sm-6">
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="input-sm form-control" ng-hide="IsJump" placeholder="Qty-Meter" ng-model="sizeInfo" focusid="sizeInfoBit" onkeyenter="CreateItems()">
+                            <input type="text" class="input-sm form-control" ng-show="IsJump" placeholder="Start-Increment-End" ng-model="sizeInfo" focusid="sizeInfo" onkeyenter="CreateItems()">
+                            <span class="input-group-btn">
+                                <button type="button" class="btn btn-info btn-sm btn-flat glyphicon glyphicon-plus-sign" ng-click="CreateItems()"></button>
+                            </span>
+                        </div>
+                    </div>
+                  
+
+                </div>
+            </div>
+
+          
+            <div class="row no-padding" ng-hide="isView">
+                <div class="form-group" ng-hide="!IsJump">
+                    <input type="checkbox" ng-model="AllowChangePrice" />
+                    <label for="inputEmail3" class="col-md-3 control-label">Change Price</label>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15" style="padding-left:10px;padding-right:10px">
+
+                <table fixed-header="250px">
+                    <thead>
+                        <tr>
+                            <th class="no-padding" width="70px">Size</th>
+                            <th class="no-padding" width="70px">Qty</th>
+                            <th class="no-padding"  ng-hide="IsJump" width="70px">Bit</th>
+
+                            <th class="no-padding" width="80px" ng-show="AllowChangePrice || isView">Cost</th>
+                            <th class="no-padding" width="90px" ng-show="AllowChangePrice || isView">P.Dsnt</th>
+                            <th class="no-padding" width="70px" ng-show="AllowChangePrice || isView">Margin</th>
+                            <th class="no-padding" width="100px" ng-show="AllowChangePrice || isView">MRP</th>
+                            <th class="no-padding" width="70px" ng-show="AllowChangePrice || isView">S.Dsnt</th>
+                            <th class="no-padding" width="100px" ng-show="AllowChangePrice || isView">Final</th>
+                            <th class="no-padding" width="50PX" ng-hide="isView">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in PopupList">
+                            <td>{{item.sizename}}</td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.qty" ng-readonly="isView" ng-change="QtyChanged(item,item.qty, '{{item.qty}}')" /></td>
+
+                            <td ng-hide="IsJump"><input type="checkbox" class="col-md-3" ng-model="item.isbit"></td>
+                            
+
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.basebuyingprice" ng-readonly="isView" placeholder="cost" ng-change="PriceChanged(item,item.basebuyingprice,'{{item.basebuyingprice}}')" ng-show="AllowChangePrice || isView" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell value="{{item.purchasediscount}}({{item.purchasediscountpercentage}}%)" ng-readonly="true" ng-show="AllowChangePrice || isView" /></td>
+
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.marginpercentage" ng-readonly="isView" placeholder="margin" ng-change="PriceChanged(item,item.basebuyingprice,item.basebuyingprice)" ng-show="AllowChangePrice || isView" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.mrp" ng-readonly="isView" placeholder="mrp" ng-change="MRPChanged(item)" ng-show="AllowChangePrice || isView" /></td>
+                            <td><input type="text" class="input-sm form-control" ng-readonly="true" ng-show="AllowChangePrice || isView" value="{{item.salediscount}}" /></td>
+                            <td><input type="text" class="input-sm form-control" ng-readonly="true" ng-show="AllowChangePrice || isView" value="{{item.sellingprice-item.salediscount}}" /></td>
+                            <td ng-hide="isView"><button type="button" class="btn btn-xs btn-primary" ng-click="Delete(item)">Delete</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <label for="inputEmail3" class="col-md-2 control-label">{{Created}}/{{Total}}</label>
+        <label for="inputEmail3" class="col-md-2 control-label">{{TotalAmount | number:2}}</label>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="isView || !CanClear" ng-click="Clear()">Clear</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="isView" ng-click="Selected()">OK</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-left" ng-click="Validate()">Validate</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+
+    </div>
+</script>
+
+<script type="text/ng-template" id="ProductSearch">
+    <div class="ngdialog-message">
+        <div class="table-responsive mailbox-messages">
+            <table fixed-header="150px" class="fixed_table">
+                <thead>
+                    <tr>
+                        <th style="width:100px">Name</th>
+                        <th style="width:150px">Detail</th>
+                        <th style="width:40px">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="item in PopupList">
+                        <td>{{item.printingname}}</td>
+                        <td>{{item.display}}</td>
+                        <td><button type="button" class="btn btn-xs btn-primary" ng-click="Selected(item)">Select</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="PriceSearch">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="row row-padbot-15">
+                <div class="col-sm-4">
+                    Pricing Config
+                </div>
+                <div class="col-sm-3">
+                    {{Price.Mechanism}}
+                </div>
+                <div class="col-sm-3">
+                    {{Price.Value}}
+                </div>
+                <div class="col-sm-2">
+                    {{Price.Discount}}
+                </div>
+            </div>
+            <div class="row row-padbot-15">
+                <div class="col-sm-12">
+                    <button type="button" class="btn btn-xs btn-primary pull-right" ng-click="Selected(Price.Value,Price.Discount)">Select</button>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <div class="col-sm-4">
+                    Last Price
+                </div>
+                <div class="col-sm-3">
+
+                </div>
+                <div class="col-sm-3">
+                    {{Price.LastPrice}}
+                </div>
+                <div class="col-sm-2">
+                    {{Price.LastDiscount}}
+                </div>
+            </div>
+            <div class="row row-padbot-15">
+                <div class="col-sm-12">
+                    <button type="button" class="btn btn-xs btn-primary pull-right" ng-click="Selected(Price.LastPrice,Price.LastDiscount)">Select</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="ChooseTaxType">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Type</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <select class="form-control" select2='Purchase Entry Location'
+                            style="width:100%;"
+                            ng-model="type"
+                            options="item.id as item.name for item in EntryTypes track by item.id"></select>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ManageAttribute">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Attribute</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2='Company'
+                            style="width:100%;"
+                            ng-model="type"
+                            options="item.id as item.name for item in AttributeList track by item.id"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Code</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <input type="text" class="input-sm form-control" placeholder="Code"
+                           ng-model="code" focusid="code" focusonenter="name">
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Name</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <input type="text" class="input-sm form-control" placeholder="Name"
+                           ng-model="name" focusid="name" focusonenter="name">
+
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>

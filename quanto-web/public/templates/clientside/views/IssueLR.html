@@ -1,0 +1,369 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper issuelr-page">
+    <!-- Content Header (Page header) -->
+    <section class="content-header issuelr-header">
+        <h1 class="issuelr-page-title">
+            <a href back-button title="Back"><i class="fa fa-arrow-left"></i></a>
+            <span>Warehouse / Transport Issue</span>
+        </h1>
+        <ol class="breadcrumb issuelr-action-bar">
+            <li ng-show="Navigation.create" ng-click="Clear()"><a><i class="fa fa-file"></i><span>New</span></a></li>
+            <li ng-show="Navigation.save" ng-disabled="SaveRequest" ng-click="Save()"><a><i class="fa fa-save"></i><span>Save</span></a></li>
+            <li ng-show="Navigation.delete && IssueLR.id>0" ng-click="Delete()"><a><i class="fa fa-trash"></i><span>Delete</span></a></li>
+            <li ng-show="Navigation.search" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i><span>Search</span></a></li>
+            <li ng-show="Navigation.edit" ng-click="SwitchPanel();Navigation.SetMode('EDIT')"><a><i class="fa fa-backward"></i><span>Back</span></a></li>
+            <li ng-show="Navigation.searchentity && SearchResult.length>0" ng-click="exporttoExcel('#resulttable','Courier Entry Report')"><a><i class="fa fa-download"></i><span>Export</span></a></li>
+            <li ng-show="IssueLR.id>0" ng-click="printDiv()"><a><i class="fa fa-print"></i><span>Print</span></a></li>
+            <li ng-show="Navigation.searchentity" ng-click="Search()"><a><i class="fa fa-search-plus"></i><span>Search</span></a></li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content issuelr-content">
+        <div class="issuelr-main-card" ng-hide="ShowSearch">
+            <form name="IssueLRForm" role="form" class="issuelr-form">
+                <div class="issuelr-entry-shell">
+                    <!-- Left ~26%: Issue Entry Form -->
+                    <div class="issuelr-left-panel">
+                        <!-- 1. Booking Office -->
+                        <div class="issuelr-field">
+                            <label class="form-group required control-label">Booking Office</label>
+                            <div class="issuelr-static-val issuelr-accent-orange">
+                                {{SearchRef(IssueLR.bookingofficeid,BookingOffice)}}
+                            </div>
+                        </div>
+
+                        <!-- 2-3. Company & Issue Number on same row -->
+                        <div class="issuelr-grid-2">
+                            <div class="issuelr-field">
+                                <label class="form-group required control-label">Company</label>
+                                <div class="issuelr-static-val issuelr-accent-orange">
+                                    {{SearchRef(IssueLR.companyid,Company)}}
+                                </div>
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="form-group required control-label">Issue Number</label>
+                                <input type="text" class="form-control input-sm" ng-readonly="true" ng-model="IssueLR.issueno" focusid="issueno" />
+                            </div>
+                        </div>
+
+                        <!-- 4. Collected By -->
+                        <div class="issuelr-field">
+                            <label class="form-group required control-label">Collected By</label>
+                            <select class="form-control input-sm" select2='Employee' ng-model="IssueLR.collectingby"
+                                    options="item.id as item.name for item in CollectedBy track by item.id"
+                                    focusid="collectingby" focusonenter="issuedate"></select>
+                        </div>
+
+                        <!-- 5. Issue Date -->
+                        <div class="issuelr-field">
+                            <label class="form-group required control-label">Issue Date</label>
+                            <div class="input-group input-group-sm date">
+                                <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                                <input type="text" class="form-control input-sm" datemodule="IssueLR.issuedate"
+                                       ng-model="IssueLR.issuedate" focusid="issuedate" focusonenter="lrno" />
+                            </div>
+                        </div>
+
+                        <!-- 6. From Location & Receiving Location side by side -->
+                        <div class="issuelr-grid-2">
+                            <div class="issuelr-field">
+                                <label class="control-label">From Location</label>
+                                <div class="issuelr-loc-val">
+                                    {{SearchRef(IssueLR.fromlocationid,City)}}
+                                </div>
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="control-label">Receiving Location</label>
+                                <div class="issuelr-loc-val">
+                                    {{SearchRef(IssueLR.receivinglocationid,City)}}
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 7. LR Number + Add & Entry Number + Add side by side -->
+                        <div class="issuelr-grid-2">
+                            <div class="issuelr-field">
+                                <label class="form-group required control-label">LR Number</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" class="form-control input-sm" ng-model="LrSearchCondition.lrno"
+                                           focusid="lrno" focusonenter="entryno" onkeyenter="AddLrItems('lrno')" />
+                                    <span class="input-group-btn">
+                                        <button type="button" class="btn btn-sm btn-primary issuelr-add-btn" ng-click="AddLrItems('lrno')">Add</button>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="form-group required control-label">Entry Number</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" class="form-control input-sm" ng-model="LrSearchCondition.lrentryno"
+                                           focusid="entryno" onkeyenter="AddLrItems('entryno')" />
+                                    <span class="input-group-btn">
+                                        <button type="button" class="btn btn-sm btn-primary issuelr-add-btn" ng-click="AddLrItems('entryno')">Add</button>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 8. Summary Row 1: No Of Bundles | No Of Boxes | No Of Pieces -->
+                        <div class="issuelr-grid-3">
+                            <div class="issuelr-field">
+                                <label class="control-label">No Of Bundles</label>
+                                <input type="text" class="form-control input-sm issuelr-ro-num" ng-readonly="true"
+                                       ng-model="IssueLR.noofbundels" focusid="noofbundels" />
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="control-label">No Of Boxes</label>
+                                <input type="text" class="form-control input-sm issuelr-ro-num" ng-readonly="true"
+                                       ng-model="IssueLR.noofboxes" focusid="noofboxes" />
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="control-label">No Of Pieces</label>
+                                <input type="text" class="form-control input-sm issuelr-ro-num" ng-readonly="true"
+                                       ng-model="IssueLR.noofpieces" focusid="noofpieces" />
+                            </div>
+                        </div>
+
+                        <!-- 9. Summary Row 2: Freight Charge | Weight | Count -->
+                        <div class="issuelr-grid-3">
+                            <div class="issuelr-field">
+                                <label class="control-label">Freight Charge</label>
+                                <input type="text" class="form-control input-sm issuelr-ro-num" ng-readonly="true"
+                                       ng-model="IssueLR.frieghtcharges" focusid="frieghtcharges" />
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="control-label">Weight</label>
+                                <input type="text" class="form-control input-sm issuelr-ro-num" ng-readonly="true"
+                                       ng-model="IssueLR.weight" focusid="weight" />
+                            </div>
+                            <div class="issuelr-field">
+                                <label class="control-label">Count</label>
+                                <input type="text" class="form-control input-sm issuelr-ro-num" ng-readonly="true"
+                                       ng-model="IssueLR.lrissuelist.length" focusid="count" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right ~74%: Supplier / Transport Details Grid -->
+                    <div class="issuelr-right-panel">
+                        <div id="gridContainer"></div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Search View -->
+        <div class="issuelr-search-shell" id="searchBox" ng-show="ShowSearch">
+            <aside class="issuelr-search-filters">
+                <div class="issuelr-search-heading">
+                    <span>Search Transport Issues</span>
+                    <button type="button" class="btn btn-xs btn-success" ng-click="Search()">
+                        <i class="fa fa-search"></i> Find
+                    </button>
+                </div>
+                <div class="issuelr-search-fields">
+                    <div class="issuelr-field">
+                        <label class="control-label">Booking Office</label>
+                        <select class="form-control input-sm" select2='Booking office' ng-model="SearchCondition.bookingofficeid"
+                                options="item.id as item.name for item in BookingOffice track by item.id"></select>
+                    </div>
+                    <div class="issuelr-field">
+                        <label class="control-label">Supplier</label>
+                        <select class="form-control input-sm" select2=""
+                                options="item.id as item.name for item in Suppliers track by item.id"
+                                ng-model="SearchCondition.supplierid"></select>
+                    </div>
+                    <div class="issuelr-field">
+                        <label class="control-label">Issue No</label>
+                        <input type="text" class="form-control input-sm" ng-model="SearchCondition.issueno"
+                               onkeyenter="Search()" focusid="searchissueno" />
+                    </div>
+                    <div class="issuelr-field">
+                        <label class="control-label">Issue Date</label>
+                        <div class="input-group input-group-sm date">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" class="form-control input-sm" daterange="SearchCondition.fromdate,SearchCondition.todate" />
+                        </div>
+                    </div>
+                    <div class="issuelr-field">
+                        <label class="control-label">From City</label>
+                        <select class="form-control input-sm" select2='Location'
+                                ng-model="SearchCondition.fromlocationid"
+                                options="item.id as item.name for item in City track by item.id"></select>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <div class="box box-success" ng-show="false">
+            <div id="printdiv" style="padding:10px">
+                <div class="table-responsive form-horizontal" style="border-color:brown;padding-right:30px;padding-right:20px;" id="finalset">
+                    <code style="color:black">
+                        <div class="col-xs-12">
+                            <h4 style="text-align:center;font-size:large"><b>{{PrintDocument.company.name}}</b></h4>
+                            <h5 style="text-align:center;"><b>{{PrintDocument.company.address}}</b></h5>
+                            <h5 style="text-align:center;"><b>{{SearchRef(PrintDocument.company.cityid,Cities)}}-{{PrintDocument.company.pincode}}, Phone No: {{PrintDocument.company.contactno}}</b></h5>
+                        </div>
+
+                        <div class="col-xs-5">
+                            <h6 style="text-align:left;"><b>&nbsp;&nbsp;&nbsp;&nbsp;GSTIN :{{PrintDocument.company.tinanddate}}</b></h6>
+                        </div>
+                        <div class="col-xs-4">
+                            <h6 style="text-align:center;"><b>PAN No: {{PrintDocument.company.pan}}</b></h6>
+                        </div>
+                        <div class="col-xs-3">
+                            <h6 style="text-align:left;"><b>State Code :{{PrintDocument.company.areacode}}</b></h6>
+
+                        </div>
+                        <div class="row text-center">
+                            <h3 style="font-family:Menlo">
+                                <label style="text-align:center;border-bottom:1px solid black"><b style="font-size:17px;">LR ISSUE REPORT</b></label>
+                            </h3>
+                        </div>
+                        <div class="row text-center">
+                            <span class="pull-left" style="margin-left:15px"><b style="padding-left:20px;"><label style="font-size:medium">{{CompanyName}}</label></b></span>
+                            <small class="pull-right" style="margin-right:15px;padding-right:20px"><b>Print Date : {{Today | date:'dd-MM-yyyy'}}</b></small>
+                        </div>
+                        <div class="row invoice-info">
+
+                            <div class="rowshort">
+                                <div class="col-sm-4">
+                                    <table style="width:100%" class="table-striped">
+                                        <tr>
+                                            <td width="100%">
+                                                <table style="width:100%" class="table-striped">
+                                                    <tr>
+                                                        <td width="130px">TRANSPORT NAME :</td>
+                                                        <td style="overflow:hidden">
+                                                            <div style="text-align:left;overflow:hidden"><b>{{SearchRef(PrintDocument.bookingofficeid,BookingOffice)}}</b></div>
+                                                        </td>
+
+                                                    </tr>
+
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                                <div class="col-sm-4">
+                                    <table style="width:100%" class="table-striped">
+                                        <tr>
+                                            <td width="100%">
+                                                <table style="width:100%" class="table-striped">
+                                                    <tr>
+
+                                                        <td width="130px" style="font-weight:bold">ISSUE NO :</td>
+                                                        <td style="overflow:hidden">
+                                                            <div style="text-align:left;height:20px;overflow:hidden;font-weight:bolder"><b>{{PrintDocument.issueno}}</b></div>
+                                                        </td>
+
+                                                    </tr>
+
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                                <div class="col-sm-4">
+                                    <table style="width:100%" class="table-striped">
+                                        <tr>
+                                            <td width="100%">
+                                                <table style="width:100%" class="table-striped">
+                                                    <tr>
+                                                        <td width="310px" style="font-weight:bold">ISSUE DATE :</td>
+                                                        <td style="overflow:hidden">
+                                                            <div style="text-align:left;height:20px;overflow:hidden"><b>{{PrintDocument.issuedate | date : 'dd-MM-yyyy'}}</b></div>
+                                                        </td>
+                                                    </tr>
+
+                                                </table>
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+
+                        <div class="row row-padbot-15">
+                            <div class="col-md-12 col-sm-12">
+                                <table fixed-header="275px" class="fixed_table">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:10px">&nbsp;</th>
+                                            <th style="width:100px">S.No</th>
+                                            <th style="width:150px">Supplier Name</th>
+                                            <th style="width:120px">City</th>
+                                            <!--<th style="width:100px">EntryNo</th>
+                                            <th style="width:100px">Entry Date</th>-->
+                                            <th style="width:100px">LR No &nbsp; /&nbsp;LR Date</th>
+                                            <!--<th style="width:100px">LR Date</th>-->
+                                            <th style="width:100px">Bundles/Pieces</th>
+                                            <th style="width:100px">Fright</th>
+
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr ng-repeat="item in PrintDocument.lrissuelist">
+                                            <td></td>
+                                            <td>{{$index+1}}</td>
+                                            <td>{{SearchRef(item.supplierid,Suppliers)}}</td>
+                                            pl
+                                            <td>{{SearchRef(item.fromlocationid,City)}}</td>
+                                            ty
+                                            <!--<td>{{item.lrentryno}}</td>
+                                            <td>{{item.createdon | date:'dd-MM-yyyy'}}</td>-->
+
+                                            <td>{{item.lrno}}&nbsp;/&nbsp;{{item.lrdate | date:'dd-MM-yyyy'}}</td>
+
+                                            <!--<td>{{item.lrdate | date:'dd-MM-yyyy'}}</td>-->
+
+                                            <td>{{item.noofbundels}}/{{item.noofpieces}}</td>
+                                            <td>{{item.totalamount}}</td>
+
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <table class="table table-bordered">
+                            <tbody></tbody>
+                            <tr>
+                                <td colspan="1" class="right">
+                                    <b>Issued By :</b>
+                                </td>
+                                <td colspan="2" align="left">
+                                    {{SearchRef(PrintDocument.collectingby,CollectedBy)}}
+                                </td>
+                                <td colspan="7" class="right">
+                                    <b>Total Freight Charge :</b>
+                                </td>
+                                <td colspan="10" align="right">
+                                    {{IssueLR.frieghtcharges}}
+                                </td>
+                            </tr>
+
+                            <tr>
+                                <td colspan="1" class="right">
+                                    <b>No Of Bundles :</b>
+                                </td>
+                                <td colspan="2" align="left">
+                                    {{IssueLR.noofbundels}}
+                                </td>
+                                <td colspan="7" class="right">
+                                    <b>No Of Pieces :</b>
+                                </td>
+                                <td colspan="10" align="right">
+                                    {{IssueLR.noofpieces}}
+                                </td>
+                            </tr>
+
+                        </table>
+
+                    </code>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>

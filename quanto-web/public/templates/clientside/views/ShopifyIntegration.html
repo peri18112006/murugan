@@ -1,0 +1,692 @@
+<div class="content-wrapper">
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Integration / Shopify
+        </h1>
+        <ol class="breadcrumb">
+            <li ng-show="Navigation.save" style="cursor:pointer" ng-click="Save()"><a><i class="fa fa-save"></i>Save Configuration</a></li>
+            <li style="cursor:pointer" ng-click="ConnectApp()"><a><i class="fa fa-sign-in"></i>Connect Shopify App</a></li>
+            <li style="cursor:pointer" ng-click="TestConnection()"><a><i class="fa fa-plug"></i>Test Connection</a></li>
+            <li ng-show="Navigation.create" style="cursor:pointer" ng-click="SyncAll()"><a><i class="fa fa-refresh"></i>Manual Stock Sync</a></li>
+            <li style="cursor:pointer" ng-click="Reconcile()"><a><i class="fa fa-balance-scale"></i>Reconcile Stock</a></li>
+        </ol>
+    </section>
+    <section class="content">
+        <div class="box box-primary">
+            <div class="box-body">
+                <div class="col-md-12 no-padding" style="margin-bottom:12px;">
+
+                
+                <div class="col-md-12" style="margin-bottom:12px;">
+                    <div class="col-md-3"><b>Connection:</b> {{Status.connectionstatus || Config.connectionstatus || 'DISCONNECTED'}}</div>
+                    <div class="col-md-3"><b>Store:</b> {{Status.shopdomain || Config.shopdomain || '-'}}</div>
+                    <div class="col-md-3"><b>Location:</b> {{Status.locationname || Config.shopifylocationname || '-'}}</div>
+                    <div class="col-md-3"><b>Auto Sync:</b> {{Status.autosync || Config.autosyncenabled ? 'ON' : 'OFF'}}</div>
+                </div>
+                <div class="col-md-12" style="margin-bottom:12px;">
+                    <div class="col-md-3"><b>Last Sync:</b> {{Status.lastsynctime | date:'dd-MM-yyyy HH:mm'}}</div>
+                    <div class="col-md-3"><b>Last Webhook:</b> {{Status.lastwebhooktime | date:'dd-MM-yyyy HH:mm'}}</div>
+                    <div class="col-md-3"><b>Last Order:</b> {{Status.lastshopifyorder | date:'dd-MM-yyyy HH:mm'}}</div>
+                    <div class="col-md-3"><b>Webhook:</b> {{Status.webhookstatus || '-'}}</div>
+                </div>
+                <div class="col-md-12" ng-show="Progress && !Progress.hascompleted" style="margin-bottom:10px;">
+                    <div class="progress" style="margin-bottom:4px;">
+                        <div class="progress-bar progress-bar-primary" role="progressbar" ng-style="{width: (Progress.percentage || 0) + '%'}" style="min-width:2%;">{{Progress.percentage || 0}}%</div>
+                    </div>
+                    <div>{{Progress.status}}</div>
+                </div>
+                <div class="col-md-12" ng-show="SyncSummary" style="margin-bottom:10px;">
+                    Products checked: {{SyncSummary.checkedcount}} &nbsp; Updated: {{SyncSummary.updatedcount}} &nbsp; Matching: {{SyncSummary.matchingcount}} &nbsp; Failed: {{SyncSummary.failedcount}}
+                </div>
+            </div>
+                <div class="nav-tabs-custom shopify-tabs col-md-12">
+                    <ul class="nav nav-tabs">
+                        <li ng-class="{active: Tab=='config'}"><a href="" ng-click="Tab='config'">Configuration</a></li>
+                        <li ng-class="{active: Tab=='mapping'}"><a href="" ng-click="LoadMappings()">Product Mapping</a></li>
+                        <li ng-class="{active: Tab=='variants'}"><a href="" ng-click="LoadVariants()">Variant SKUs</a></li>
+                        <li ng-class="{active: Tab=='sync'}"><a href="" ng-click="Tab='sync'; LoadQueue()">Synchronization</a></li>
+                        <li ng-class="{active: Tab=='monitor'}"><a href="" ng-click="LoadStatus()">Monitoring</a></li>
+                        <li ng-class="{active: Tab=='errors'}"><a href="" ng-click="LoadErrors()">Errors</a></li>
+                        <li ng-class="{active: Tab=='logs'}"><a href="" ng-click="LoadLogs()">Logs</a></li>
+                    </ul>
+                    <div class="tab-content" style="padding-top:15px;">
+                        <div class="tab-pane" ng-class="{active: Tab=='config'}">
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Enable Shopify Integration</label>
+                                <div class="col-md-3"><input type="checkbox" ng-model="Config.isenabled" /></div>
+                                <label class="col-md-3 control-label">Auto Stock Sync</label>
+                                <div class="col-md-3"><input type="checkbox" ng-model="Config.autosyncenabled" /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Shopify Store Domain</label>
+                                <div class="col-md-3"><input type="text" class="form-control input-sm" ng-model="Config.shopdomain" ng-change="RefreshShopifyUrls()" placeholder="store.myshopify.com" /></div>
+                                <label class="col-md-3 control-label">Client ID</label>
+                                <div class="col-md-3"><input type="text" class="form-control input-sm" ng-model="Config.clientid" placeholder="Shopify app Client ID" /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Client Secret</label>
+                                <div class="col-md-3"><input type="password" class="form-control input-sm" ng-model="Config.clientsecret" autocomplete="new-password" placeholder="********" /></div>
+                                <label class="col-md-3 control-label">Webhook Processing</label>
+                                <div class="col-md-3"><input type="checkbox" ng-model="Config.webhookenabled" /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Webhook signing key</label>
+                                <div class="col-md-9">
+                                    <input type="password" class="form-control input-sm" ng-model="Config.webhooksecret" autocomplete="new-password" placeholder="Hex key from Settings → Notifications → Webhooks" />
+                                    <div class="text-muted" style="margin-top:6px;">Paste the hex value after “Your webhooks will be signed with …”. Required when the webhook is created under <b>Settings → Notifications</b>. Custom-app webhooks use Client Secret instead and can leave this blank.</div>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Webhook Base URL</label>
+                                <div class="col-md-9">
+                                    <div class="input-group">
+                                        <input type="text" class="form-control input-sm" ng-model="Config.webhookbaseurl" ng-change="RefreshWebhookUrl()" placeholder="https://your-public-host" />
+                                        <span class="input-group-btn">
+                                            <button type="button" class="btn btn-sm btn-primary" ng-click="OpenWebhookManager()">Manage Webhooks</button>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">App URL</label>
+                                <div class="col-md-9"><input type="text" class="form-control input-sm" ng-model="AppUrl" readonly /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Access scopes</label>
+                                <div class="col-md-9"><input type="text" class="form-control input-sm" ng-model="AccessScopes" readonly /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Allowed redirection URL</label>
+                                <div class="col-md-9"><input type="text" class="form-control input-sm" ng-model="RedirectUrl" readonly /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Allowed redirection URL 2</label>
+                                <div class="col-md-9"><input type="text" class="form-control input-sm" ng-model="RedirectUrl2" readonly /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">shopify.app.toml</label>
+                                <div class="col-md-9">
+                                    <textarea class="form-control input-sm" rows="16" ng-model="Config.apptoml" readonly style="font-family:Consolas,monospace;font-size:12px;"></textarea>
+                                    <button type="button" class="btn btn-sm btn-default" style="margin-top:6px;" ng-click="CopyToml()"><i class="fa fa-copy"></i> Copy TOML</button>
+                                    <div class="text-muted" style="margin-top:6px;">Save configuration first. Paste this into Shopify Dev Dashboard or a CLI <code>shopify.app.toml</code>, then deploy. Quanto is a standalone POS (<code>embedded = false</code>) and uses the OAuth URL flow (<code>use_legacy_install_flow = true</code>).</div>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Online Stock Marker</label>
+                                <div class="col-md-9">
+                                    <select class="form-control input-sm" ng-model="Config.stockmarkerid"
+                                            ng-options="m.id as m.name for m in OnlineMarkers">
+                                        <option value="">Select online stock marker</option>
+                                    </select>
+                                    <div class="text-muted" style="margin-top:6px;">Only markers with <b>Online</b> enabled. Adding Shopify stock writes <code>olqty</code> and a stock-marker item under this marker.</div>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Shopify Location</label>
+                                <div class="col-md-3">
+                                    <select class="form-control input-sm" ng-model="Config.shopifylocationid" ng-change="LocationPicked()">
+                                        <option value="">Select</option>
+                                        <option ng-repeat="loc in Locations" value="{{loc.id}}">{{loc.name}}</option>
+                                    </select>
+                                </div>
+                                <label class="col-md-3 control-label">Quanto Location</label>
+                                <div class="col-md-3">
+                                    <select class="form-control" select2="" style="width:100%;"
+                                            options="item.id as item.name for item in LocationList track by item.id"
+                                            ng-model="Config.locationid"></select>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Safety Stock Qty</label>
+                                <div class="col-md-3"><input type="number" class="form-control input-sm" ng-model="Config.safetystockqty" /></div>
+                                <label class="col-md-3 control-label">Automatic Reconciliation</label>
+                                <div class="col-md-3"><input type="checkbox" ng-model="Config.autoreconcileenabled" /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Reconciliation Interval (min)</label>
+                                <div class="col-md-3"><input type="number" class="form-control input-sm" ng-model="Config.reconcileintervalmin" /></div>
+                                <label class="col-md-3 control-label">API Version</label>
+                                <div class="col-md-3"><input type="text" class="form-control input-sm" ng-model="Config.apiversion" /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-3 control-label">Webhook URL</label>
+                                <div class="col-md-9">
+                                    <input type="text" class="form-control input-sm" ng-model="WebhookUrl" readonly />
+                                    <div class="text-danger" ng-show="WebhookUrlWarning" style="margin-top:6px;">{{WebhookUrlWarning}}</div>
+                                </div>
+                            </div>
+                            <div class="alert alert-info" style="margin-top:10px;">
+                                <b>How Quanto online stock maps to Shopify</b>
+                                <ul style="margin-bottom:8px;padding-left:18px;">
+                                    <li>Mark products for Shopify with a Stock Marker that has <b>Online</b> enabled. That writes <code>olqty</code> on salable goods — that quantity is what Shopify receives.</li>
+                                    <li>Offline POS sale of an online item reduces <code>olqty</code> and updates Shopify.</li>
+                                    <li>Billing on an <b>Online Counter</b> (Attributes → Counter → Online) reduces Quanto stock / <code>olqty</code> only. Shopify is not notified, because Shopify already reduced qty when the customer ordered.</li>
+                                </ul>
+                                <b>Where to get Shopify credentials</b>
+                                <ol style="margin-bottom:8px;padding-left:18px;">
+                                    <li>
+                                        Open <b>Settings → Apps and sales channels → Develop apps</b><br />
+                                        <a ng-href="{{ShopifyUrls.apps}}" target="_blank">{{ShopifyUrls.apps}}</a>
+                                    </li>
+                                        <li>Create an app. Under <b>Admin API integration</b> enable:
+                                        <code>read_products</code>, <code>write_products</code>, <code>read_inventory</code>, <code>write_inventory</code>, <code>read_locations</code>, <code>read_orders</code>.</li>
+                                    <li>Install the app on your Shopify store. Copy the <b>Client ID</b> and <b>Client Secret</b> from the Shopify Dev Dashboard.</li>
+                                    <li>
+                                        Under <b>App settings</b> (or <code>shopify.app.toml</code>) paste the values shown above:
+                                        <ul>
+                                            <li><b>application_url / App URL</b> — Webhook Base URL, e.g. <code>https://your-server.com/infypos</code></li>
+                                            <li><b>access_scopes</b> — <code>read_products,write_products,read_inventory,write_inventory,read_locations,read_orders</code></li>
+                                            <li><b>redirect_urls</b> — both URLs: <code>/auth/callback</code> and <code>/api/auth/callback</code></li>
+                                            <li><b>embedded</b> — <code>false</code> (Quanto is not an iframe App Home)</li>
+                                            <li><b>use_legacy_install_flow</b> — <code>true</code> (Quanto runs the OAuth callback itself)</li>
+                                        </ul>
+                                        Save those values in Shopify, then click <b>Connect Shopify App</b> in Quanto. Shopify redirects to <code>/auth/callback</code> and Quanto exchanges the code for an offline Admin API access token.
+                                    </li>
+                                    <li>
+                                        Pick the location that holds this online stock: <b>Settings → Locations</b><br />
+                                        <a ng-href="{{ShopifyUrls.locations}}" target="_blank">{{ShopifyUrls.locations}}</a>
+                                    </li>
+                                    <li>
+                                        Register the webhook URL above either:
+                                        <ul>
+                                            <li><b>Custom app → Configuration → Webhooks</b> — signed with <b>Client Secret</b></li>
+                                            <li><b>Settings → Notifications → Webhooks</b> — signed with the hex key shown as “Your webhooks will be signed with …”. Paste that hex value into <b>Webhook signing key</b> in Quanto.</li>
+                                        </ul>
+                                        Topics: <code>orders/create</code>, <code>orders/cancelled</code>, <code>orders/paid</code>, <code>refunds/create</code>, <code>inventory_levels/update</code>, <code>app/uninstalled</code>.<br />
+                                        Shopify must POST to a <b>public HTTPS</b> URL. Set Webhook Base URL to your tunnel, including <code>/infypos</code> if that is the site path. Example: <code>https://your-host/infypos/ShopifyService/Webhook/{organizationId}</code>.
+                                        <a ng-href="{{ShopifyUrls.notifications}}" target="_blank">{{ShopifyUrls.notifications}}</a>
+                                    </li>
+                                </ol>
+                                Variant <b>SKU</b> on Shopify must equal the Quanto barcode. Open a product: <b>Products → [product] → Variants → SKU</b>.
+                            </div>
+                        </div>
+
+                        <div class="tab-pane" ng-class="{active: Tab=='mapping'}">
+                            <div class="row row-padbot-15">
+                                <div class="col-md-4"><input type="text" class="form-control input-sm" ng-model="MappingSearch.search" placeholder="Barcode / SKU / name" /></div>
+                                <div class="col-md-3">
+                                    <select class="form-control input-sm" ng-model="MappingSearch.mappingstatus">
+                                        <option value="All">All</option>
+                                        <option value="Mapped">Mapped</option>
+                                        <option value="Duplicate SKU">Duplicate SKU</option>
+                                        <option value="Error">Error</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-5">
+                                    <button type="button" class="btn btn-sm btn-primary" ng-click="SearchMappings()"><i class="fa fa-search"></i> Search</button>
+                                    <button type="button" class="btn btn-sm btn-success" ng-click="StartAddProduct()" ng-show="Navigation.create"><i class="fa fa-plus"></i> Add</button>
+                                    <button type="button" class="btn btn-sm btn-success" ng-click="AutoMap()" ng-show="Navigation.create"><i class="fa fa-magic"></i> Auto Map</button>
+                                    <button type="button" class="btn btn-sm btn-default" ng-click="SearchMappings()"><i class="fa fa-refresh"></i> Refresh</button>
+                                </div>
+                            </div>
+
+                            <div class="box box-solid" ng-show="EditorOpen" style="border:1px solid #d2d6de;padding:12px;margin-bottom:15px;">
+                                <h4 style="margin-top:0;">{{Editor.shopifyproductid ? 'Edit Shopify product' : 'Add Shopify product'}}</h4>
+                                <div class="row row-padbot-15">
+                                    <label class="col-md-2 control-label">Barcode</label>
+                                    <div class="col-md-3"><input type="text" class="form-control input-sm" ng-model="Editor.barcode" ng-keyup="$event.keyCode==13 && LoadBarcode()" /></div>
+                                    <label class="col-md-2 control-label">Location</label>
+                                    <div class="col-md-3">
+                                        <select class="form-control input-sm" ng-model="Editor.locationid"
+                                                ng-options="item.id as item.name for item in LocationList"></select>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <button type="button" class="btn btn-sm btn-primary" ng-click="LoadBarcode()"><i class="fa fa-search"></i> Load</button>
+                                    </div>
+                                </div>
+                                <div class="row row-padbot-15" ng-show="Editor.title || Editor.message">
+                                    <label class="col-md-2 control-label">Title</label>
+                                    <div class="col-md-4"><input type="text" class="form-control input-sm" ng-model="Editor.title" /></div>
+                                    <label class="col-md-2 control-label">Vendor</label>
+                                    <div class="col-md-4"><input type="text" class="form-control input-sm" ng-model="Editor.vendor" /></div>
+                                </div>
+                                <div class="row row-padbot-15" ng-show="Editor.title || Editor.salablegoodsid">
+                                    <label class="col-md-2 control-label">Description</label>
+                                    <div class="col-md-10"><textarea class="form-control input-sm" rows="2" ng-model="Editor.description"></textarea></div>
+                                </div>
+                                <div class="row row-padbot-15" ng-show="Editor.salablegoodsid">
+                                    <label class="col-md-2 control-label">Size / Colour</label>
+                                    <div class="col-md-2"><input type="text" class="form-control input-sm" ng-model="Editor.size" readonly /></div>
+                                    <div class="col-md-2"><input type="text" class="form-control input-sm" ng-model="Editor.colour" readonly /></div>
+                                    <label class="col-md-2 control-label">Price / MRP</label>
+                                    <div class="col-md-2"><input type="number" class="form-control input-sm" ng-model="Editor.price" /></div>
+                                    <div class="col-md-2"><input type="number" class="form-control input-sm" ng-model="Editor.mrp" /></div>
+                                </div>
+                                <div class="row row-padbot-15" ng-show="Editor.salablegoodsid">
+                                    <label class="col-md-2 control-label">Quanto online qty</label>
+                                    <div class="col-md-2"><input type="text" class="form-control input-sm" ng-model="Editor.olqty" readonly /></div>
+                                    <label class="col-md-2 control-label">Physical qty</label>
+                                    <div class="col-md-2"><input type="text" class="form-control input-sm" ng-model="Editor.physicalqty" readonly /></div>
+                                    <label class="col-md-2 control-label">Add online stock</label>
+                                    <div class="col-md-2"><input type="number" class="form-control input-sm" ng-model="Editor.addqty" min="0" /></div>
+                                </div>
+                                <div class="row row-padbot-15" ng-show="Editor.images && Editor.images.length">
+                                    <label class="col-md-2 control-label">Images</label>
+                                    <div class="col-md-10">
+                                        <label ng-repeat="img in Editor.images" style="display:inline-block;margin:0 10px 10px 0;text-align:center;">
+                                            <input type="checkbox" ng-model="img.selected" ng-disabled="img.fromshopify" />
+                                            <img ng-src="{{img.url}}" style="height:72px;display:block;border:1px solid #ddd;" />
+                                            <span class="text-muted" style="font-size:11px;">{{img.fromshopify ? 'Shopify' : 'Quanto'}}</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="text-danger" ng-show="Editor.message && !Editor.salablegoodsid">{{Editor.message}}</div>
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <button type="button" class="btn btn-sm btn-primary" ng-click="SaveProduct()" ng-show="Navigation.create && Editor.salablegoodsid"><i class="fa fa-save"></i> Save to Shopify</button>
+                                        <button type="button" class="btn btn-sm btn-default" ng-click="CancelEditor()">Cancel</button>
+                                        <span class="text-muted" style="margin-left:8px;" ng-show="Editor.salablegoodsid">Add online stock uses the configured online stock marker and updates <code>olqty</code>.</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <table class="table table-bordered table-condensed table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Quanto Product</th>
+                                        <th>Shopify SKU</th>
+                                        <th>Quanto Barcode</th>
+                                        <th>Online Qty</th>
+                                        <th>Shopify Product</th>
+                                        <th>Shopify Variant</th>
+                                        <th>Shopify Stock</th>
+                                        <th>Status</th>
+                                        <th>Last Sync</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="row in Mappings">
+                                        <td>{{row.itemname}}</td>
+                                        <td>{{row.sku || row.barcode}}</td>
+                                        <td>{{row.barcode}}</td>
+                                        <td>{{row.quantostock}}</td>
+                                        <td>{{row.shopifyproducttitle}}</td>
+                                        <td>{{row.shopifyvariantdisplay}}</td>
+                                        <td>{{row.lastshopifyqty}}</td>
+                                        <td>{{row.mappingstatus}}</td>
+                                        <td>{{row.lastsynctime | date:'dd-MM-yyyy HH:mm'}}</td>
+                                        <td>
+                                            <button type="button" class="btn btn-xs btn-default" ng-click="EditProduct(row)">Edit</button>
+                                            <button type="button" class="btn btn-xs btn-primary" ng-click="SyncProduct(row)" ng-show="row.id">Sync</button>
+                                            <button type="button" class="btn btn-xs btn-danger" ng-click="Unmap(row)" ng-show="row.id">Unmap</button>
+                                        </td>
+                                    </tr>
+                                    <tr ng-show="!Mappings || Mappings.length==0">
+                                        <td colspan="10" style="text-align:center;color:#999;">No mapped products. Use Add, Auto Map, or the Variant SKUs tab.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="tab-pane" ng-class="{active: Tab=='variants'}">
+                            <p class="text-muted">Product + Design is the Shopify product. Colour + Size become variants. Each combination gets a Shopify SKU. Map a Quanto barcode to that SKU — the barcode stays in Quanto and is not sent to Shopify.</p>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-2 control-label">Product</label>
+                                <div class="col-md-3">
+                                    <select class="form-control input-sm" ng-model="Variant.productid" ng-change="LoadVariantDesigns()"
+                                            ng-options="p.id as ((p.code ? p.code + ' - ' : '') + p.name) for p in VariantProducts">
+                                        <option value="">Select product</option>
+                                    </select>
+                                </div>
+                                <label class="col-md-2 control-label">Design</label>
+                                <div class="col-md-3">
+                                    <select class="form-control input-sm" ng-model="Variant.designid"
+                                            ng-options="d.code as d.name for d in VariantDesigns">
+                                        <option value="">Select design</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-2 control-label">Shopify title</label>
+                                <div class="col-md-4"><input type="text" class="form-control input-sm" ng-model="Variant.title" placeholder="Shirt D101" /></div>
+                                <label class="col-md-2 control-label">SKU separator</label>
+                                <div class="col-md-2"><input type="text" class="form-control input-sm" ng-model="Variant.skuseparator" maxlength="5" /></div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <label class="col-md-2 control-label">SKU combination</label>
+                                <div class="col-md-10">
+                                    <label ng-repeat="seg in VariantSegments" style="margin-right:16px;font-weight:normal;">
+                                        <input type="checkbox" ng-model="seg.selected" ng-change="RefreshSkuSegments()" /> {{seg.name}}
+                                    </label>
+                                    <span class="text-muted">Example: {{VariantSkuPreview}}</span>
+                                </div>
+                            </div>
+                            <div class="row row-padbot-15">
+                                <div class="col-md-12">
+                                    <button type="button" class="btn btn-sm btn-primary" ng-click="GenerateVariants()"><i class="fa fa-th"></i> Generate matrix</button>
+                                    <button type="button" class="btn btn-sm btn-default" ng-click="SuggestVariantBarcodes()" ng-show="Variant.rows.length"><i class="fa fa-magic"></i> Suggest barcodes</button>
+                                    <button type="button" class="btn btn-sm btn-default" ng-click="OpenVariantCsv()"><i class="fa fa-upload"></i> Upload barcodes</button>
+                                    <input type="file" id="shopifyVariantCsv" accept=".csv,text/csv" style="display:none;" />
+                                    <button type="button" class="btn btn-sm btn-default" ng-click="SaveVariants()" ng-show="Variant.rows.length"><i class="fa fa-save"></i> Save</button>
+                                    <button type="button" class="btn btn-sm btn-success" ng-click="PublishVariants()" ng-show="Variant.rows.length && Navigation.create"><i class="fa fa-cloud-upload"></i> Publish to Shopify</button>
+                                    <span class="text-muted" style="margin-left:8px;" ng-show="Variant.rowcount">{{Variant.rowcount}} rows · {{Variant.missingcount}} missing · {{Variant.duplicatecount}} duplicate · {{Variant.status}}</span>
+                                </div>
+                            </div>
+                            <div class="text-info" ng-show="Variant.message" style="margin-bottom:10px;">{{Variant.message}}</div>
+                            <table class="table table-bordered table-condensed table-striped" ng-show="Variant.rows.length">
+                                <thead>
+                                    <tr>
+                                        <th>Product</th>
+                                        <th>Design</th>
+                                        <th>Colour</th>
+                                        <th>Size</th>
+                                        <th>Shopify SKU</th>
+                                        <th>Quanto Barcode</th>
+                                        <th>Online qty</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="row in Variant.rows">
+                                        <td>{{row.productname}}</td>
+                                        <td>{{row.designcode || row.designid}}</td>
+                                        <td>{{row.colourname}}</td>
+                                        <td>{{row.sizename}}</td>
+                                        <td>
+                                            <input type="text" class="form-control input-sm" ng-model="row.shopifysku" ng-readonly="row.ispublished" />
+                                        </td>
+                                        <td>
+                                            <input type="text" class="form-control input-sm" ng-model="row.barcode" ng-readonly="row.ispublished" placeholder="Quanto barcode" />
+                                        </td>
+                                        <td>{{row.olqty}}</td>
+                                        <td ng-style="{color: row.mappingstatus=='Ready' || row.mappingstatus=='Published' ? '#3c763d' : '#a94442'}">
+                                            {{row.mappingstatus}} <span class="text-muted" ng-show="row.errormessage">{{row.errormessage}}</span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <h4 ng-show="VariantConfigs.length">Saved product groups</h4>
+                            <table class="table table-bordered table-condensed" ng-show="VariantConfigs.length">
+                                <thead>
+                                    <tr>
+                                        <th>Product</th>
+                                        <th>Design</th>
+                                        <th>Title</th>
+                                        <th>Rows</th>
+                                        <th>Missing</th>
+                                        <th>Status</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="row in VariantConfigs">
+                                        <td>{{row.productname}}</td>
+                                        <td>{{row.designid}}</td>
+                                        <td>{{row.title}}</td>
+                                        <td>{{row.rowcount}}</td>
+                                        <td>{{row.missingcount}}</td>
+                                        <td>{{row.status}}</td>
+                                        <td><button type="button" class="btn btn-xs btn-default" ng-click="OpenVariantConfig(row)">Open</button></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="tab-pane" ng-class="{active: Tab=='sync'}">
+                            <div class="row row-padbot-15">
+                                <div class="col-md-12">
+                                    <button type="button" class="btn btn-sm btn-success" ng-click="SyncAll()"><i class="fa fa-refresh"></i> Sync All Products (Quanto → Shopify)</button>
+                                    <button type="button" class="btn btn-sm btn-primary" ng-click="Reconcile()"><i class="fa fa-balance-scale"></i> Reconcile Stock</button>
+                                    <button type="button" class="btn btn-sm btn-warning" ng-click="SyncDifferences()" ng-show="ReconcileRows.length"><i class="fa fa-cloud-upload"></i> Sync Differences to Shopify</button>
+                                </div>
+                            </div>
+                            <h4 ng-show="ReconcileRows.length">Reconciliation</h4>
+                            <table class="table table-bordered table-condensed" ng-show="ReconcileRows.length">
+                                <thead>
+                                    <tr>
+                                        <th>SKU</th>
+                                        <th>Quanto</th>
+                                        <th>Shopify</th>
+                                        <th>Difference</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="row in ReconcileRows">
+                                        <td>{{row.barcode}}</td>
+                                        <td>{{row.quantostock}}</td>
+                                        <td>{{row.shopifystock}}</td>
+                                        <td ng-style="{color: row.difference==0 ? '#3c763d' : '#a94442'}">{{row.difference}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <h4>Pending / Recent Queue</h4>
+                            <table class="table table-bordered table-condensed">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Type</th>
+                                        <th>SKU</th>
+                                        <th>Reference</th>
+                                        <th>Status</th>
+                                        <th>Retry</th>
+                                        <th>Error</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="row in Queue">
+                                        <td>{{row.createdat | date:'dd-MM-yyyy HH:mm'}}</td>
+                                        <td>{{row.eventtype}}</td>
+                                        <td>{{row.barcode}}</td>
+                                        <td>{{row.referenceid}}</td>
+                                        <td>{{row.status}}</td>
+                                        <td>{{row.retrycount}}</td>
+                                        <td>{{row.errormessage}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="tab-pane" ng-class="{active: Tab=='monitor'}">
+                            <table class="table table-condensed" style="max-width:640px;">
+                                <tr><td>Connected Store</td><td>{{Status.shopdomain}}</td></tr>
+                                <tr><td>Location</td><td>{{Status.locationname}}</td></tr>
+                                <tr><td>Connection</td><td>{{Status.connectionstatus}}</td></tr>
+                                <tr><td>Auto Sync</td><td>{{Status.autosync ? 'ON' : 'OFF'}}</td></tr>
+                                <tr><td>Webhook</td><td>{{Status.webhookstatus}}</td></tr>
+                                <tr><td>Mapped Products</td><td>{{Status.mappedproducts}}</td></tr>
+                                <tr><td>Unmapped Products</td><td>{{Status.unmappedproducts}}</td></tr>
+                                <tr><td>Pending Sync</td><td>{{Status.pendingqueue}}</td></tr>
+                                <tr><td>Failed Sync</td><td>{{Status.failedqueue}}</td></tr>
+                                <tr><td>Last Sync</td><td>{{Status.lastsynctime | date:'dd-MM-yyyy HH:mm:ss'}}</td></tr>
+                                <tr><td>Last Shopify Order</td><td>{{Status.lastshopifyorder | date:'dd-MM-yyyy HH:mm:ss'}}</td></tr>
+                                <tr><td>Last Webhook</td><td>{{Status.lastwebhooktime | date:'dd-MM-yyyy HH:mm:ss'}}</td></tr>
+                                <tr><td>Last API Call</td><td>{{Status.lastapicalltime | date:'dd-MM-yyyy HH:mm:ss'}}</td></tr>
+                            </table>
+                        </div>
+
+                        <div class="tab-pane" ng-class="{active: Tab=='errors'}">
+                            <div class="row row-padbot-15">
+                                <div class="col-md-12">
+                                    <button type="button" class="btn btn-sm btn-warning" ng-click="RetryAll()"><i class="fa fa-repeat"></i> Retry All Failed</button>
+                                </div>
+                            </div>
+                            <table class="table table-bordered table-condensed">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Type</th>
+                                        <th>SKU</th>
+                                        <th>Reference</th>
+                                        <th>Shopify Response</th>
+                                        <th>Retry Count</th>
+                                        <th>Status</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="row in Errors">
+                                        <td>{{row.createdat | date:'dd-MM-yyyy HH:mm'}}</td>
+                                        <td>{{row.eventtype}}</td>
+                                        <td>{{row.barcode}}</td>
+                                        <td>{{row.referenceid}}</td>
+                                        <td>{{row.shopifyresponse || row.errormessage}}</td>
+                                        <td>{{row.retrycount}}</td>
+                                        <td>{{row.status}}</td>
+                                        <td><button type="button" class="btn btn-xs btn-primary" ng-click="Retry(row)">Retry</button></td>
+                                    </tr>
+                                    <tr ng-show="!Errors || Errors.length==0">
+                                        <td colspan="8" style="text-align:center;color:#999;">No failed synchronizations.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="tab-pane" ng-class="{active: Tab=='logs'}">
+                            <div class="row row-padbot-15">
+                                <div class="col-md-2">
+                                    <select class="form-control input-sm" ng-model="LogSearch.logtype">
+                                        <option value="All">All</option>
+                                        <option value="API">API</option>
+                                        <option value="WEBHOOK">Webhook</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <input type="text" class="form-control input-sm datepicker" datemodule="LogSearch.fromdate" ng-model="LogSearch.fromdate" placeholder="From date" />
+                                </div>
+                                <div class="col-md-2">
+                                    <input type="text" class="form-control input-sm datepicker" datemodule="LogSearch.todate" ng-model="LogSearch.todate" placeholder="To date" />
+                                </div>
+                                <div class="col-md-3">
+                                    <button type="button" class="btn btn-sm btn-primary" ng-click="SearchLogs()"><i class="fa fa-search"></i> Search</button>
+                                    <button type="button" class="btn btn-sm btn-default" ng-click="SearchLogs()"><i class="fa fa-refresh"></i> Refresh</button>
+                                </div>
+                            </div>
+                            <table class="table table-bordered table-condensed table-striped">
+                                <thead>
+                                    <tr>
+                                        <th style="width:140px">Call time</th>
+                                        <th style="width:90px">Type</th>
+                                        <th style="width:160px">Name</th>
+                                        <th style="width:80px">Status</th>
+                                        <th>Request</th>
+                                        <th>Response</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat-start="row in Logs" ng-click="ToggleLog(row)" style="cursor:pointer" ng-class="{info: row.expanded}">
+                                        <td>{{row.calledat | date:'dd-MM-yyyy HH:mm:ss'}}</td>
+                                        <td>{{row.logtype}}</td>
+                                        <td>{{row.name}}<div class="text-muted" ng-show="row.httpstatus">HTTP {{row.httpstatus}}</div></td>
+                                        <td>{{row.status}}</td>
+                                        <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{row.request}}</td>
+                                        <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{row.response}}</td>
+                                    </tr>
+                                    <tr ng-repeat-end ng-show="row.expanded">
+                                        <td colspan="6">
+                                            <div class="row">
+                                                <div class="col-md-6">
+                                                    <b>Request</b>
+                                                    <pre class="shopify-log-pre">{{row.request || '(empty)'}}</pre>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <b>Response</b>
+                                                    <pre class="shopify-log-pre">{{row.response || row.errormessage || '(empty)'}}</pre>
+                                                </div>
+                                            </div>
+                                            <div class="text-muted" ng-show="row.url">{{row.url}}</div>
+                                        </td>
+                                    </tr>
+                                    <tr ng-show="!Logs || Logs.length==0">
+                                        <td colspan="6" style="text-align:center;color:#999;">No API or webhook calls for the selected filters.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script type="text/ng-template" id="ShopifyWebhookManager">
+    <div class="ngdialog-message">
+        <h4 style="margin-top:0;">Manage Shopify Webhooks</h4>
+        <p class="text-muted">Deletes every webhook registered by this app, then creates the selected topics at the URL below.</p>
+        <div class="form-group">
+            <label>Webhook URL</label>
+            <input type="text" class="form-control input-sm" ng-model="WebhookForm.address" placeholder="https://your-host/infypos/ShopifyService/Webhook/0" />
+        </div>
+        <div class="form-group">
+            <label>API version</label>
+            <select class="form-control input-sm" ng-model="WebhookForm.apiversion" ng-change="LoadWebhookManager()"
+                    ng-options="v for v in WebhookForm.versions"></select>
+        </div>
+        <div class="form-group">
+            <label>Access scopes</label>
+            <div class="text-muted" style="word-break:break-all;">{{WebhookForm.scopes}}</div>
+        </div>
+        <div class="form-group">
+            <label>Topics</label>
+            <div class="shopify-webhook-topics">
+                <label ng-repeat="topic in WebhookForm.topics" style="display:block;font-weight:normal;margin-bottom:4px;">
+                    <input type="checkbox" ng-model="topic.selected" /> {{topic.topic}}
+                </label>
+            </div>
+        </div>
+        <div class="form-group" ng-show="WebhookForm.existing && WebhookForm.existing.length">
+            <label>Existing webhooks</label>
+            <table class="table table-condensed table-bordered" style="margin-bottom:0;">
+                <thead>
+                    <tr>
+                        <th>Topic</th>
+                        <th>URL</th>
+                        <th>Version</th>
+                        <th style="width:36px;"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="row in WebhookForm.existing">
+                        <td>{{row.topic}}</td>
+                        <td style="word-break:break-all;">{{row.address}}</td>
+                        <td>{{row.apiversion}}</td>
+                        <td style="text-align:center;">
+                            <a href="" title="Send test webhook" ng-click="TestWebhook(row)" ng-disabled="row.testing">
+                                <i class="fa fa-flash" ng-class="{'fa-spin': row.testing}" style="color:#f39c12;"></i>
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="text-muted" ng-show="!WebhookForm.existing || WebhookForm.existing.length==0">No webhooks registered for this app.</div>
+        <div class="text-info" ng-show="WebhookForm.message" style="margin-top:8px;">{{WebhookForm.message}}</div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="RecreateWebhooks()" ng-disabled="WebhookForm.busy">
+            {{WebhookForm.busy ? 'Updating...' : 'Delete and recreate'}}
+        </button>
+        <button type="button" class="ngdialog-button" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<style>
+    .shopify-tabs > .nav-tabs {
+        border-bottom: 2px solid #3c8dbc;
+    }
+    .shopify-tabs > .nav-tabs > li.active {
+        border-top-color: #3c8dbc;
+    }
+    .shopify-tabs > .nav-tabs > li.active > a,
+    .shopify-tabs > .nav-tabs > li.active > a:hover,
+    .shopify-tabs > .nav-tabs > li.active > a:focus {
+        border-left: 2px solid #3c8dbc;
+        border-right: 2px solid #3c8dbc;
+        border-top: 2px solid #3c8dbc;
+        border-bottom-color: #fff;
+        font-weight: bold;
+    }
+    .shopify-log-pre {
+        max-height: 280px;
+        overflow: auto;
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-break: break-all;
+        background: #f5f5f5;
+        padding: 8px;
+        margin-top: 6px;
+    }
+</style>
+

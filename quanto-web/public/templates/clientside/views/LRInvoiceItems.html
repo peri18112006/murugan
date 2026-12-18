@@ -1,0 +1,1530 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper inv-page">
+    <!-- Content Header (Page header) -->
+    <section class="content-header inv-header">
+        <h1 class="inv-page-title">
+            <a href back-button title="Back"><i class="fa fa-arrow-left"></i></a>
+            <span>Warehouse / Inventory Entry</span>
+        </h1>
+        <ol class="breadcrumb inv-action-bar">
+            <li ng-show="Navigation.create && SupportUANPurchase">
+                <input type="text" class="input-sm form-control inv-gln-input"
+                       placeholder="GLN/IMEI No"
+                       ng-model="ItemDetails.Details.serialno"
+                       focusid="tserialno"
+                       onkeyenter="SearchGLN('buyingqty')">
+            </li>
+            <li ng-show="Navigation.create" ng-click="LastSaved()">
+                <a><i class="fa fa-history"></i><span>Last Saved</span></a>
+            </li>
+            <li ng-show="Navigation.create" ng-click="ManageAttribute()">
+                <a><i class="fa fa-plus-circle"></i><span>Attributes</span></a>
+            </li>
+            <li ng-show="Navigation.create" ng-click="Clear()">
+                <a><i class="fa fa-file-o"></i><span>New</span></a>
+            </li>
+            <li ng-show="Navigation.save" ng-disabled="SaveRequest" ng-click="Save(false)">
+                <a><i class="fa fa-save"></i><span>Save</span></a>
+            </li>
+            <li ng-show="Navigation.save && system_supportglobalcode && CurrentPurchaseOrderItems && CurrentPurchaseOrderItems.length>0"
+                ng-click="ImportPO()">
+                <a><i class="fa fa-download"></i><span>Import PO</span></a>
+            </li>
+            <li ng-show="Navigation.save && Invoice.statusid==2" ng-disabled="SaveRequest" ng-click="Save(true)">
+                <a><i class="fa fa-forward"></i><span>Save &amp; Next</span></a>
+            </li>
+            <li ng-show="Navigation.delete" ng-click="DeleteInvoiceEntry()">
+                <a><i class="fa fa-trash-o"></i><span>Delete</span></a>
+            </li>
+            <li ng-show="Navigation.search" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')">
+                <a><i class="fa fa-search"></i><span>Search</span></a>
+            </li>
+            <li ng-show="Navigation.edit" ng-click="SwitchPanel();Navigation.SetMode('EDIT')">
+                <a><i class="fa fa-backward"></i><span>Back</span></a>
+            </li>
+            <li ng-show="Navigation.searchentity && SearchResult.length>0" ng-click="exporttoExcel(igrid,'InvoiceEntryReport', 'lrinvoice')">
+                <a><i class="fa fa-download"></i><span>Export</span></a>
+            </li>
+            <li ng-show="Navigation.searchentity" ng-click="Search()">
+                <a><i class="fa fa-search-plus"></i><span>Search</span></a>
+            </li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content inv-content">
+        <!-- Entry Workspace -->
+        <div class="inv-entry-shell" ng-hide="ShowSearch">
+            <!-- Left Product Attributes Panel (2-Column Grid) -->
+            <aside class="inv-left-panel">
+                <div class="inv-panel-header">
+                    <span>Product Attributes</span>
+                    <span class="inv-edit-pill" ng-show="ItemDetails.IsEditItem">Editing #{{ItemDetails.sno}}</span>
+                </div>
+
+                <div class="inv-attr-grid">
+                    <!-- Row 1: Product | Brand -->
+                    <div class="inv-field">
+                        <label ng-style="MandatoryStyle">Product</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Select Product"
+                                    ng-model="ProductSearch.ProductID"
+                                    ng-change="productChange()"
+                                    options="item.id as item.name for item in ProductList track by item.id"
+                                    focusid="ProductID" onkeyenter="CheckProductEntryKey()"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Product"
+                                    ng-show="ProductSearch.ProductID > 0"
+                                    ng-click="ClearAttrField('productid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field" ng-hide="!Mandatory.attributes.brand && Mandatory.attributefilter" ng-class="Mandatory.style.brand">
+                        <label ng-style="Mandatory.brand">Brand</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control"
+                                    options="item.id as item.name for item in BrandName track by item.id"
+                                    ng-change="ItemDetails.itemid=0"
+                                    ng-model="ItemDetails.Details.brandid"
+                                    focusid="brandid"
+                                    onkeyenter="SetFocusByFlow('icolourid')"
+                                    select2="Select Brand"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Brand"
+                                    ng-show="ItemDetails.Details.brandid > 0"
+                                    ng-click="ClearAttrField('brandid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Optional Item & Global Code -->
+                    <div class="inv-field inv-col-span-2" ng-show="Mandatory.attributes.item">
+                        <label ng-style="Mandatory.item">Item</label>
+                        <div class="inv-ctrl-with-btn">
+                            <select class="input-sm form-control" select2="Select Item"
+                                    ng-model="ProductSearch.Itemid"
+                                    onkeyenter="ProductItemChange()"
+                                    options="item.id as item.printingname for item in ItemList track by item.id"
+                                    focusid="itemid"></select>
+                            <button type="button" class="btn btn-info btn-xs inv-mini-btn" ng-click="SearchItems(ProductSearch.Itemid)">
+                                <i class="fa fa-plus-circle"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field" ng-show="system_supportglobalcode">
+                        <label>Global Code</label>
+                        <select class="input-sm form-control" select2="Select Global Code"
+                                ng-model="ItemDetails.globalcode"
+                                ng-change="GlobalCodeChange()"
+                                options="item.globalcode as item.globalcode for item in GlobalCodeList track by item.globalcode"
+                                focusid="globalcode" focusonenter="rangecode"></select>
+                    </div>
+                    <div class="inv-field" ng-show="system_supportglobalcode">
+                        <label>Rate Range</label>
+                        <select class="input-sm form-control" select2="Select Range"
+                                ng-model="ItemDetails.rangecode"
+                                ng-change="GlobalRangeChange()"
+                                options="item.rangecode as item.displayname for item in GlobalCodeRangeList track by item.rangecode"
+                                focusid="rangecode" onkeyenter="FocusAfterRangeCode()"></select>
+                    </div>
+
+                    <!-- Row 2: HSN Code | Tax -->
+                    <div class="inv-field">
+                        <label>HSN Code</label>
+                        <div class="inv-ctrl-wrap">
+                            <input type="text" class="input-sm form-control" placeholder="HSN Code"
+                                   ng-model="ItemDetails.hsncode"
+                                   focusid="hsncode" focusonenter="taxid"
+                                   ng-if="!system_producthsnlist">
+                            <select class="input-sm form-control" select2="HSN Code"
+                                    ng-model="ItemDetails.hsncode"
+                                    options="item.hsncode as item.hsncode for item in ProductHSNList track by item.hsncode"
+                                    focusid="hsncode" focusonenter="taxid"
+                                    ng-if="system_producthsnlist"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear HSN"
+                                    ng-show="ItemDetails.hsncode"
+                                    ng-click="ClearAttrField('hsncode')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field">
+                        <label>Tax</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Tax"
+                                    ng-model="ItemDetails.ptaxid"
+                                    ng-change="taxChange()"
+                                    options="item.id as item.name for item in PurchaseTax track by item.id"
+                                    focusid="taxid" onkeyenter="SetFocusByFlow('batch')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Tax"
+                                    ng-show="ItemDetails.ptaxid > 0"
+                                    ng-click="ClearAttrField('ptaxid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Optional Batch & Expiry -->
+                    <div class="inv-field" ng-show="Mandatory.attributes.batchandexpiry">
+                        <label ng-style="Mandatory.batch">Batch</label>
+                        <input type="text" class="input-sm form-control" placeholder="Batch"
+                               ng-model="ItemDetails.Details.batch" focusid="batch" focusonenter="expiry">
+                    </div>
+                    <div class="inv-field" ng-show="Mandatory.attributes.batchandexpiry">
+                        <label ng-style="Mandatory.style">Expiry</label>
+                        <input type="text" class="form-control input-sm datepicker" datemodule="ItemDetails.Details.expiry"
+                               ng-model="ItemDetails.Details.expiry"
+                               focusid="expiry" onkeyenter="SetFocusByFlow('patternid')">
+                    </div>
+
+                    <!-- Row 3: Pattern | Style -->
+                    <div class="inv-field" ng-show="!Mandatory.attributefilter || Mandatory.attributes.pattern || Mandatory.attributes.quality" ng-class="Mandatory.style.pattern">
+                        <label ng-hide="Mandatory.attributes.quality" ng-style="Mandatory.pattern">Pattern</label>
+                        <label ng-show="Mandatory.attributes.quality" ng-style="Mandatory.quality">Storage</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Pattern"
+                                    ng-model="ItemDetails.Details.patternid" ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in PatternList track by item.id"
+                                    focusid="patternid" onkeyenter="SetFocusByFlow('styleid')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Pattern"
+                                    ng-show="ItemDetails.Details.patternid > 0"
+                                    ng-click="ClearAttrField('patternid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field" ng-show="!Mandatory.attributefilter || Mandatory.attributes.model || Mandatory.attributes.style" ng-class="Mandatory.style.style">
+                        <label ng-hide="Mandatory.attributes.model" ng-style="Mandatory.style">Style</label>
+                        <label ng-show="Mandatory.attributes.model" ng-style="Mandatory.model">Model</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Style"
+                                    ng-model="ItemDetails.Details.styleid" ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in StyleList track by item.id"
+                                    focusid="styleid" onkeyenter="SetFocusByFlow('fitid')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Style"
+                                    ng-show="ItemDetails.Details.styleid > 0"
+                                    ng-click="ClearAttrField('styleid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Row 4: Fit | Sleeve -->
+                    <div class="inv-field" ng-show="!Mandatory.attributefilter || Mandatory.attributes.fit" ng-class="Mandatory.style.fit">
+                        <label ng-style="Mandatory.fit">Fit</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Fit"
+                                    ng-model="ItemDetails.Details.fitid" ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in FitList track by item.id"
+                                    focusid="fitid" onkeyenter="SetFocusByFlow('sleeveid')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Fit"
+                                    ng-show="ItemDetails.Details.fitid > 0"
+                                    ng-click="ClearAttrField('fitid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field" ng-show="!Mandatory.attributefilter || Mandatory.attributes.sleeve" ng-class="Mandatory.style.sleeve">
+                        <label ng-style="Mandatory.sleeve">Sleeve</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Sleeve"
+                                    ng-model="ItemDetails.Details.sleeveid" ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in SleeveList track by item.id"
+                                    focusid="sleeveid" onkeyenter="SetFocusByFlow('typeid')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Sleeve"
+                                    ng-show="ItemDetails.Details.sleeveid > 0"
+                                    ng-click="ClearAttrField('sleeveid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Row 5: Type | Material -->
+                    <div class="inv-field" ng-show="!Mandatory.attributefilter || Mandatory.attributes.simtype || Mandatory.attributes.type" ng-class="Mandatory.style.type">
+                        <label ng-hide="Mandatory.attributes.simtype" ng-style="Mandatory.type">Type</label>
+                        <label ng-show="Mandatory.attributes.simtype" ng-style="Mandatory.simtype">SIM</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Type"
+                                    ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in TypeList track by item.id"
+                                    ng-model="ItemDetails.Details.typeid"
+                                    focusid="typeid" onkeyenter="SetFocusByFlow('materialid')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Type"
+                                    ng-show="ItemDetails.Details.typeid > 0"
+                                    ng-click="ClearAttrField('typeid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field" ng-show="!Mandatory.attributefilter || Mandatory.attributes.warrenty || Mandatory.attributes.material" ng-class="Mandatory.style.material">
+                        <label ng-style="Mandatory.material" ng-hide="Mandatory.attributes.warrenty">Material</label>
+                        <label ng-style="Mandatory.warrenty" ng-show="Mandatory.attributes.warrenty">Warranty</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Material"
+                                    ng-model="ItemDetails.Details.materialid" ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in MaterialList track by item.id"
+                                    focusid="materialid" onkeyenter="SetFocusByFlow('serialno')"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Material"
+                                    ng-show="ItemDetails.Details.materialid > 0"
+                                    ng-click="ClearAttrField('materialid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Color Selection (preserved cleanly) -->
+                    <div class="inv-field inv-col-span-2" ng-show="!Mandatory.attributefilter || (Mandatory.attributes.colour && !Mandatory.attributes.colouroption)" ng-class="Mandatory.style.colour">
+                        <label ng-style="Mandatory.colour">Color</label>
+                        <div class="inv-ctrl-wrap">
+                            <select class="input-sm form-control" select2="Colour"
+                                    ng-model="ItemDetails.Details.colourid" ng-change="ItemDetails.itemid=0"
+                                    options="item.id as item.name for item in ColorList track by item.id"
+                                    focusid="icolourid" focusonenter="hsncode"></select>
+                            <button type="button" class="inv-clear-btn" title="Clear Color"
+                                    ng-show="ItemDetails.Details.colourid > 0"
+                                    ng-click="ClearAttrField('colourid')">
+                                <i class="fa fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Optional Serial No -->
+                    <div class="inv-field inv-col-span-2" ng-show="Mandatory.attributes.serialno">
+                        <label ng-style="Mandatory.serialno">GLN/EAN/IMEI No</label>
+                        <input type="text" class="input-sm form-control" placeholder="GLN/IMEI No"
+                               ng-model="ItemDetails.Details.serialno" focusid="serialno" focusonenter="sno">
+                        <span class="inv-badge-count" ng-show="ItemDetails.barcodecount">{{ItemDetails.barcodecount}}</span>
+                    </div>
+
+                    <!-- Row 6: P.D % | P.D V -->
+                    <div class="inv-field" ng-hide="system_hidecostinventory">
+                        <label>P.D %</label>
+                        <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                               ng-model="ItemDetails.purchasediscountpercentage" ng-change="purchasediscountpercentagechanged()">
+                    </div>
+
+                    <div class="inv-field" ng-hide="system_hidecostinventory">
+                        <label>P.D V</label>
+                        <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                               ng-model="ItemDetails.purchasediscount" ng-change="purchasediscountchanged()">
+                    </div>
+
+                    <!-- Row 7: Buying Price | Exp.Margin -->
+                    <div class="inv-field" ng-hide="Mandatory.attributes.multipleprice || system_hidecostinventory">
+                        <label>Buying Price</label>
+                        <input type="text" class="input-sm form-control inv-num-input" ng-readonly="AutoCalculation"
+                               placeholder="0.00" ng-model="ItemDetails.buyingprice">
+                    </div>
+
+                    <div class="inv-field" ng-hide="Mandatory.attributes.multipleprice || system_hidecostinventory">
+                        <label class="inv-label-with-meta">
+                            <span>Exp.Margin</span>
+                            <span ng-show="SupportAddlrexptomargion && Invoice.expenseperpiece && Invoice.expenseperpiece>0" class="inv-exp-tag">Ex:{{Invoice.expenseperpiece}}₹</span>
+                            <span ng-show="SupportAddlrexptomargion && Invoice.expensepercentage && Invoice.expensepercentage>0" class="inv-exp-tag">Ex:{{Invoice.expensepercentage}}%</span>
+                            <span ng-show="Invoice.premargin && Invoice.premargin>0" class="inv-exp-tag">AD:{{Invoice.premargin}}%</span>
+                        </label>
+                        <input type="text" class="input-sm form-control inv-num-input" placeholder="Exp.Margin"
+                               ng-model="ItemDetails.rowexpense" ng-change="marginChanged()">
+                    </div>
+
+                    <!-- Row 8: P.Tax | S.Tax -->
+                    <div class="inv-field" ng-hide="system_hidecostinventory">
+                        <label>P.Tax</label>
+                        <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                               ng-readonly="Invoice.IsUnregisteredInvoice || AutoCalculation"
+                               ng-model="ItemDetails.purchasetax">
+                    </div>
+
+                    <div class="inv-field" ng-hide="system_hidecostinventory">
+                        <label>S.Tax</label>
+                        <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                               ng-readonly="AutoCalculation" ng-model="ItemDetails.salestax">
+                    </div>
+
+                    <!-- Row 9: P.O List | Last Price -->
+                    <div class="inv-field">
+                        <label ng-style="Mandatory.purchaseorder">P.O List</label>
+                        <div class="inv-ctrl-with-btn">
+                            <input type="text" class="input-sm form-control" placeholder="P.O List"
+                                   ng-model="ItemDetails.polist" focusid="polist" ng-readonly="true" focusonenter="hsncode">
+                            <button type="button" class="btn btn-success btn-xs inv-mini-btn" title="Allocate PO"
+                                    ng-show="ProductSearch.ProductID>0" ng-click="AllocatePOItems(null,false)">
+                                <i class="fa fa-pencil"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-field">
+                        <label>Last Price</label>
+                        <div class="inv-ctrl-with-btn">
+                            <input type="text" class="input-sm form-control inv-num-input" ng-readonly="true"
+                                   placeholder="Last Price"
+                                   value="{{LastPrice.basebuyingprice}}"
+                                   ng-model="LastPrice.basebuyingprice">
+                            <button type="button" class="btn btn-success btn-xs inv-mini-btn" title="Last Price History"
+                                    ng-click="ShowLastPriceInfo()">
+                                <i class="fa fa-info-circle"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="inv-col-span-2" id="customefields" ng-show="system_customfields"></div>
+                </div>
+            </aside>
+
+            <!-- Right Inventory Entry & Grid Panel -->
+            <div class="inv-right-panel">
+                <!-- Supplier & Header Totals Bar -->
+                <div class="inv-supplier-strip" ng-hide="HideSupplier"
+                     ng-style="{'background-color':Invoice.IsUnregisteredInvoice?'#64748b':'#ffffff','color':Invoice.IsUnregisteredInvoice?'#ffffff':'#1e293b'}">
+                    <div class="inv-supplier-info">
+                        <span class="inv-meta-label">SUPPLIER</span>
+                        <span class="inv-supplier-name">
+                            {{Invoice.suppliercompanyname || Invoice.suppliercompany || 'Direct / New GRN Entry'}}
+                            <span ng-show="Invoice.suppliergstno">({{Invoice.suppliergstno}})</span>
+                            <span class="inv-invoice-chip" ng-show="Invoice.invoiceno">{{Invoice.invoiceno}}</span>
+                        </span>
+                    </div>
+                    <div class="inv-top-totals">
+                        <div class="inv-top-metric" ng-hide="system_hidecostinventory">
+                            <span class="inv-meta-label">Item Value</span>
+                            <span class="inv-val-orange">{{Total.amount | number:2}}</span>
+                        </div>
+                        <div class="inv-top-metric" ng-hide="system_hidecostinventory">
+                            <span class="inv-meta-label">Total</span>
+                            <span class="inv-val-green">{{Total.value | number:2}}</span>
+                        </div>
+                        <button type="button" class="btn btn-xs btn-info inv-chevron-btn" title="Invoice Tax Details"
+                                ng-hide="system_hidecostinventory" ng-click="ShowTax()">
+                            <i class="fa fa-angle-down" ng-hide="showtax"></i>
+                            <i class="fa fa-angle-up" ng-show="showtax"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Collapsible Invoice Details & Tax Breakdown -->
+                <div ng-show="showtax" class="inv-tax-drawer">
+                    <div class="inv-tax-drawer-grid">
+                        <div class="inv-tax-meta">
+                            <div><b>INV.NO:</b> {{Invoice.invoiceno || '-'}}</div>
+                            <div><b>DATE:</b> {{Invoice.invoicedate || '-'}}</div>
+                            <div><b>LR NO:</b> {{Invoice.lrno || '-'}}</div>
+                            <div><b>Entry NO:</b> {{Invoice.lrentryno || '-'}}</div>
+                            <div><b>Bundles:</b> {{Invoice.noofbundle || 0}}</div>
+                            <div><b>Pieces:</b> {{Invoice.noofpieces || 0}}</div>
+                            <div><b>Freight:</b> {{Invoice.frightcharge || 0}}</div>
+                            <div><b>Loading:</b> {{Invoice.loadingcharge || 0}}</div>
+                        </div>
+                        <div class="inv-tax-table-wrap">
+                            <table class="fixed_table inv-mini-table">
+                                <thead>
+                                    <tr>
+                                        <th>Type</th>
+                                        <th>Tax %</th>
+                                        <th>Amount</th>
+                                        <th>Discnt</th>
+                                        <th>Tax</th>
+                                        <th>Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr ng-repeat="item in Invoice.Lrinvoicetaxitems">
+                                        <td>{{SearchRef(item.type,EntryTypes)}}</td>
+                                        <td>{{item.percentage|number:2}}%</td>
+                                        <td>{{item.amounton|number:2}}</td>
+                                        <td>{{item.discount|number:2}}@{{item.discountpercentage|number:2}}%</td>
+                                        <td>{{item.taxamount|number:2}}</td>
+                                        <td>{{item.netamount|number:2}}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Horizontal Compact Inventory Entry Strip -->
+                <div class="inv-entry-strip-card">
+                    <div class="inv-entry-strip-scroll">
+                        <div class="inv-entry-row">
+                            <div class="inv-cell inv-cell-sno">
+                                <label>S.No</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="S.No"
+                                       ng-model="ItemDetails.sno" focusid="sno" onkeyenter="SetFocusByFlow('sizeid')">
+                            </div>
+
+                            <div class="inv-cell inv-cell-size" ng-hide="Mandatory.attributefilter && !Mandatory.attributes.size && !Mandatory.attributes.colour">
+                                <label ng-style="Mandatory.size" ng-hide="Mandatory.attributes.colouroption">Size</label>
+                                <select ng-hide="Mandatory.attributes.colouroption" class="input-sm form-control"
+                                        select2="Size" ng-model="ItemDetails.Details.sizeid" onkeyenter="findLastPrice(true)"
+                                        options="item.id as item.name for item in SizeList track by item.id"
+                                        focusid="sizeid" startswith="true"></select>
+
+                                <label ng-style="Mandatory.size" ng-show="Mandatory.attributes.colouroption">Colour</label>
+                                <select ng-show="Mandatory.attributes.colouroption" class="input-sm form-control"
+                                        select2="Colour" ng-model="ItemDetails.Details.colourid" ng-change="ItemDetails.itemid=0"
+                                        options="item.id as item.name for item in ColorList track by item.id"
+                                        focusid="colouroptionid"
+                                        onkeyenter="focusconditiononenter(Mandatory.producttype==0||Mandatory.producttype==8,'designid','buyingqty')"></select>
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-show="!system_hidecostinventory && Mandatory.attributes.weight">
+                                <label ng-style="Mandatory.weight">Weight</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="Weight"
+                                       focusid="weight" focusonenter="wastage" ng-model="ItemDetails.weight" selectAllOnFocus="true">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-show="!system_hidecostinventory && Mandatory.attributes.wastage">
+                                <label ng-style="Mandatory.wastage">V.C</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="V.C"
+                                       focusid="wastage" focusonenter="workingcharge" ng-model="ItemDetails.wastage"
+                                       onkeyenter="OnWastage()" selectAllOnFocus="true">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-show="!system_hidecostinventory && Mandatory.producttype==8">
+                                <label>Working</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="Working"
+                                       focusid="workingcharge" focusonenter="designid" ng-model="ItemDetails.workingcharge">
+                            </div>
+
+                            <div class="inv-cell inv-cell-design" ng-show="Mandatory.producttype==0 || Mandatory.producttype==8 || system_hidecostinventory">
+                                <label ng-style="Mandatory.designid">Design No</label>
+                                <input type="text" class="input-sm form-control" placeholder="Design No"
+                                       ng-hide="SupportDesignList"
+                                       ng-model="ItemDetails.designid"
+                                       focusid="designid" ng-change="UpdatePOList();"
+                                       onkeyctrlenter="SearchDesign()" onkeyenter="SearchSKUDesign(true)">
+                                <select ng-show="SupportDesignList" class="input-sm form-control"
+                                        select2="Design ID" ng-model="ItemDetails.designid"
+                                        options="item.id as item.name for item in DesignList track by item.id"
+                                        focusid="designidlst" ng-change="UpdatePOList();"
+                                        onkeyctrlenter="SearchDesign()" onkeyenter="ValidateNewDesign()"></select>
+                            </div>
+
+                            <div class="inv-cell inv-cell-qty">
+                                <label>Qty</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="0"
+                                       ng-change="UpdatePOList();CostChanged(false)"
+                                       focusid="buyingqty"
+                                       onkeyenter="qtyenterkey(system_hidecostinventory,'dealerprice','basebuyingprice')"
+                                       ng-model="ItemDetails.buyingqty" selectAllOnFocus="true">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-hide="system_hidecostinventory">
+                                <label>Cost</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                                       ng-change="CostChanged(false)"
+                                       focusid="basebuyingprice"
+                                       onkeyenter="OnCostEnterKey()"
+                                       selectAllOnFocus="true"
+                                       ng-model="ItemDetails.basebuyingprice">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-show="(Mandatory.producttype==0 || Mandatory.producttype==null) && !system_hidecostinventory">
+                                <label>Margin %</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="0"
+                                       ng-change="marginChanged()"
+                                       focusid="marginpercentage"
+                                       onkeyenter="focusconditiononenter(Mandatory.producttype==0 && SupportDealerPrice,'margindp','sellingprice')"
+                                       selectAllOnFocus="true" ng-model="ItemDetails.marginpercentage">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-show="Mandatory.producttype==0 && SupportDealerPrice">
+                                <label>DP</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="DP"
+                                       focusid="margindp" onkeyenter="CheckDealerPrice()"
+                                       selectAllOnFocus="true" ng-model="ItemDetails.dealerprice">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-hide="ItemDetails.hidepricing">
+                                <label>Sale</label>
+                                <input type="text" class="input-sm form-control inv-num-input" ng-readonly="AutoCalculation"
+                                       placeholder="0.00" ng-model="ItemDetails.sellingprice"
+                                       focusid="sellingprice" selectAllOnFocus="true" focusonenter="mrp"
+                                       ng-change="sellingpriceChange(true)" onkeyenter="checkMRP()">
+                            </div>
+
+                            <div class="inv-cell inv-cell-num" ng-hide="ItemDetails.hidepricing">
+                                <label>MRP</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                                       focusid="mrp" onkeyenter="mrpEnter()"
+                                       ng-model="ItemDetails.mrp" ng-change="mrpChange()">
+                            </div>
+
+                            <div class="inv-cell inv-cell-dist" ng-hide="ItemDetails.hidepricing">
+                                <label>Dist%</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="0"
+                                       name="nsalediscountpercentage"
+                                       ng-change="salediscountChanged()"
+                                       ng-blur="RoundingFinalPrice(false,true)"
+                                       focusid="salediscountpercentage"
+                                       onkeyenter="FocusRqty()"
+                                       ng-model="ItemDetails.salediscountpercentage">
+                            </div>
+
+                            <div class="inv-cell inv-cell-qty" ng-show="Invoice.isvendorbill && !ItemDetails.hidepricing">
+                                <label>R.Qty</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="Qty"
+                                       focusid="returnqty" onkeyenter="FocusFinalPrice()"
+                                       ng-model="ItemDetails.returnqty" selectAllOnFocus="true">
+                            </div>
+
+                            <div class="inv-cell inv-cell-final" ng-hide="ItemDetails.hidepricing">
+                                <label>Final</label>
+                                <input type="text" class="input-sm form-control inv-num-input" placeholder="0.00"
+                                       ng-readonly="SupportFinalPriceChange"
+                                       ng-model="ItemDetails.finalprice"
+                                       ng-change="finalpricechanged()"
+                                       focusid="finalprice"
+                                       onkeyenter="TryAddItem()" />
+                            </div>
+
+                            <div class="inv-cell inv-cell-add">
+                                <label>&nbsp;</label>
+                                <div class="inv-add-btn-group">
+                                    <button type="button" class="btn inv-add-btn" title="{{ItemDetails.IsEditItem ? 'Update Item Row' : 'Add Inventory Row'}}"
+                                            ng-click="TryAddItem()">
+                                        <i class="fa fa-plus" ng-hide="ItemDetails.IsEditItem"></i>
+                                        <i class="fa fa-check" ng-show="ItemDetails.IsEditItem"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-xs btn-default inv-cancel-edit-btn" title="Cancel Edit"
+                                            ng-show="ItemDetails.IsEditItem" ng-click="CreateNew()">
+                                        <i class="fa fa-times"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dynamic Inventory Grid -->
+                <div class="inv-grid-card">
+                    <div id="gridList"></div>
+                </div>
+
+                <!-- Horizontal Summary Totals Strip -->
+                <div class="inv-summary-bar"
+                     ng-style="{'background-color':Invoice.isinterstatesale?'#e2e8f0':'#ffffff'}">
+                    <div class="inv-summary-metrics">
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">TOTAL</span>
+                            <span class="inv-sum-value inv-val-green">{{Total.value|number:2}}</span>
+                        </div>
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">Taxable</span>
+                            <span class="inv-sum-value inv-val-orange">{{Total.amount|number:2}}</span>
+                        </div>
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">Tax</span>
+                            <span class="inv-sum-value inv-val-red">{{Total.tax|number:2}}</span>
+                        </div>
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">Discount</span>
+                            <span class="inv-sum-value inv-val-red">{{Total.discount|number:2}}</span>
+                        </div>
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">Qty</span>
+                            <span class="inv-sum-value inv-val-brown" ng-show="Total.buyingpiece == Total.buyingqty">{{Total.buyingqty|number:2}}</span>
+                            <span class="inv-sum-value inv-val-brown" ng-show="Total.buyingpiece != Total.buyingqty">{{Total.buyingqty|number:2}} / {{Total.buyingpiece|number:0}}</span>
+                        </div>
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">Item Value</span>
+                            <span class="inv-sum-value inv-val-orange">{{Total.amount|number:2}}</span>
+                        </div>
+                        <div class="inv-sum-item">
+                            <span class="inv-sum-label">Total</span>
+                            <span class="inv-sum-value inv-val-green">{{Total.value|number:2}}</span>
+                        </div>
+                    </div>
+
+                    <div class="inv-summary-status">
+                        <select class="input-sm form-control" select2="Status"
+                                options="item.id as item.name for item in StatusList track by item.id"
+                                ng-model="Invoice.statusid"></select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search View -->
+        <div class="inv-search-shell" ng-show="ShowSearch">
+            <aside class="inv-search-filters">
+                <div class="inv-panel-header">
+                    <span>Search Invoices</span>
+                    <button type="button" class="btn btn-xs btn-primary" ng-click="Search()">
+                        <i class="fa fa-search"></i> Find
+                    </button>
+                </div>
+                <div class="inv-search-fields">
+                    <div class="inv-field">
+                        <label>COMPANY</label>
+                        <select class="input-sm form-control" select2="" ng-model="SearchCondition.companyid"
+                                options="item.id as item.name for item in BuyingCompany track by item.id"></select>
+                    </div>
+                    <div class="inv-field">
+                        <label>SUPPLIER</label>
+                        <select class="input-sm form-control" select2="" ng-model="SearchCondition.supplierid"
+                                options="item.id as item.name for item in SupplierList track by item.id"></select>
+                    </div>
+                    <div class="inv-field">
+                        <label>INVOICE DATE</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" daterange="SearchCondition.fromdate,SearchCondition.todate" class="input-sm form-control">
+                        </div>
+                    </div>
+                    <div class="inv-field">
+                        <label>ENTRY DATE</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-addon"><i class="fa fa-calendar"></i></span>
+                            <input type="text" daterange="SearchCondition.entryfromdate,SearchCondition.entrytodate" class="input-sm form-control">
+                        </div>
+                    </div>
+                    <div class="inv-field">
+                        <label>INVOICE NO</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.invoiceno" focusid="first" />
+                    </div>
+                    <div class="inv-field">
+                        <label>LR ENTRY NO</label>
+                        <input type="text" class="input-sm form-control" ng-model="SearchCondition.lrentryno" />
+                    </div>
+                    <div class="inv-field">
+                        <label>Entry No</label>
+                        <input type="text" class="form-control input-sm" ng-model="SearchCondition.invoiceentryno" />
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </section>
+</div>
+
+<!--<script type="text/ng-template" id="ChooseLocation">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="row row-padbot-15">
+                <div class="form-group">
+                    <label for="inputEmail3" class="col-md-3 control-label">Location</label>
+                    <div class="input-group input-group-sm col-sm-6 no-padding">
+                        <select class="form-control" select2='Purchase Entry Location' style="width:100%;"
+                                ng-model="retaillocationid"
+                                options="item.id as item.name for item in RetialLocations track by item.id"></select>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-5">
+        </div>
+        <div class="col-md-7">
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">OK</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>-->
+
+<script type="text/ng-template" id="MultiSize">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+
+
+
+
+            <div class="col-md-12 row-padbot-15" ng-hide="isView">
+
+                <label for="inputEmail3" class="col-md-3 control-label">Size Detail</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding" ng-hide="isSizeGroup">
+                    <input type="text" class="input-sm form-control" ng-hide="IsJump" placeholder="Qty-Meter" ng-model="sizeInfo" focusid="sizeInfoBit" onkeyenter="CreateItems()">
+
+                    <input type="text" class="input-sm form-control" ng-show="IsJump" placeholder="Start-Increment-End" ng-model="sizeInfo" focusid="sizeInfo" onkeyenter="CreateItems()">
+
+                    <span class="input-group-btn">
+                        <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="CreateItems()">
+                            <i class="glyphicon glyphicon-plus-sign"></i>
+                        </button>
+                    </span>
+                </div>
+                <div class="input-group input-group-sm col-sm-6 no-padding" ng-show="isSizeGroup">
+                    <div class="input-group input-group-sm col-md-8">
+                        <select class="input-sm form-control" select2="Size" style="width:100%" ng-model="sizegroupid"
+                                options="item.id as item.name for item in SizeGroupList track by item.id"
+                                onkeyenter="CreateItems()"
+                                startswith="true"></select>
+                        <span class="input-group-btn" style="width:10px">
+                            <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="CreateItems()">
+                                <i class="glyphicon glyphicon-plus-sign"></i>
+                            </button>
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-12 row-padbot-15" ng-hide="isView || CoreItem.hidepricing">
+
+                <label for="inputEmail3" class="col-md-3 control-label">Change Price</label>
+
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <input type="checkbox" ng-model="AllowChangePrice" />
+                    <div class="col-md-9 pull-right no-padding" ng-show="AllowChangePrice && !isSizeGroup">
+
+                        <div class="input-group input-group-sm" ng-show="system_invcol_mdlsize">
+                            <div class="col-md-2 no-padding">
+                                <input type="text" class="input-sm form-control" placeholder="" ng-model="ratevariance"
+                                       focusonenter="mdlsize"
+                                       focusid="ratevariance">
+                            </div>
+                            <div class="input-group input-group-sm col-md-10">
+                                <select class="input-sm form-control" select2="Size" style="width:100%" ng-model="mdlsize"
+                                        options="item.id as item.name for item in JumpMiddle track by item.id"
+                                        focusid="mdlsize"
+                                        startswith="true"></select>
+                                <span class="input-group-btn">
+                                    <button type="button" class="btn btn-info btn-flat" ng-click="IncreasePriceByMiddleSize()">Go!</button>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="input-group input-group-sm" ng-hide="system_invcol_mdlsize">
+                            <input type="text" name="name" class="form-control no-padding input-sm" placeholder="LESS-SIZE-INCREASE"
+                                   ng-model="priceincrement" onkeyenter="IncreasePrice()" ng-readonly="isHideIncrese">
+                            <span class="input-group-btn">
+                                <button type="button" class="btn btn-info btn-flat" ng-click="IncreasePrice()" ng-readonly="isHideIncrese">Go!</button>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="col-md-12 row-padbot-15" ng-hide="isView || !CollectLocationInfo">
+
+                <label for="inputEmail3" class="col-md-3 control-label">Location</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <select class="form-control" select2='Transfer to' style="width:100%;"
+                            ng-model="stocklocationid"
+                            options="item.id as item.name for item in RetialLocations track by item.id"></select>
+                </div>
+
+            </div>
+
+            <div class="row-padbot-15">
+
+                <table fixed-header="250px">
+                    <thead>
+                        <tr>
+                            <th class="no-padding" width="70px">Size</th>
+                            <th class="no-padding" width="70px">Qty</th>
+                            <th class="no-padding" width="120px" ng-show="AllowChangePrice && SupportUANPurchase">UAN</th>
+                            <th class="no-padding" width="200px" ng-show="!AllowChangePrice && SupportUANPurchase">UAN</th>
+                            <th class="no-padding" width="80px" ng-show="!system_hidecostinventory && (AllowChangePrice || isView)">Cost</th>
+                            <th class="no-padding" width="90px" ng-show="!system_hidecostinventory && (AllowChangePrice || isView)">P.Dsnt</th>
+                            <th class="no-padding" width="70px" ng-show="!system_hidecostinventory && (AllowChangePrice || isView)">Margin</th>
+                            <th class="no-padding" width="70px" ng-show="AllowChangePrice || isView">Price</th>
+                            <th class="no-padding" width="70px" ng-show="AllowChangePrice || isView">MRP</th>
+                            <th class="no-padding" width="70px" ng-show="AllowChangePrice || isView">Dsnt%</th>
+                            <th class="no-padding" width="70px" ng-show="AllowChangePrice || isView">S.Dsnt</th>
+                            <th class="no-padding" width="100px" ng-show="AllowChangePrice || isView">Final</th>
+                            <th class="no-padding" width="50px" ng-hide="isView">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in PopupList">
+                            <td>{{$index+1}})&nbsp;{{item.sizename}}</td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.qty" ng-readonly="isView" ng-change="QtyChanged(item,item.qty, '{{item.qty}}')" /></td>
+                            <td ng-show="SupportUANPurchase"><input type="text" class="input-sm form-control" tablecell ng-model="item.uan" /></td>
+                            <td ng-show="!system_hidecostinventory && (AllowChangePrice || isView)"><input type="text" class="input-sm form-control" tablecell ng-model="item.basebuyingprice" ng-readonly="isView" placeholder="cost" ng-change="PriceChanged(item,item.basebuyingprice,'{{item.basebuyingprice}}')" ng-show="AllowChangePrice || isView" /></td>
+                            <td ng-show="!system_hidecostinventory && (AllowChangePrice || isView)"><input type="text" class="input-sm form-control" tablecell value="{{item.purchasediscount}}({{item.purchasediscountpercentage}}%)" ng-readonly="true" ng-show="AllowChangePrice || isView" /></td>
+                            <td ng-show="!system_hidecostinventory && (AllowChangePrice || isView)"><input type="text" class="input-sm form-control" tablecell ng-model="item.marginpercentage" ng-readonly="true" placeholder="margin" ng-show="AllowChangePrice || isView" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.sellingprice" ng-readonly="isView" placeholder="mrp" ng-change="SalePriceChanged(item)" ng-show="AllowChangePrice || isView" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-model="item.mrp" ng-readonly="isView" placeholder="mrp" ng-change="MRPChanged(item)" ng-show="AllowChangePrice || isView" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-readonly="SupportFinalPriceChange" ng-change="salesdiscountpercentagechanged(item)" ng-show="AllowChangePrice || isView" ng-model="item.salediscountpercentage" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-readonly="SupportFinalPriceChange" ng-change="salesdiscountchanged(item)" ng-show="AllowChangePrice || isView" ng-model="item.salediscount" /></td>
+                            <td><input type="text" class="input-sm form-control" tablecell ng-readonly="SupportFinalPriceChange" ng-change="finalpricechanged(item)" ng-show="AllowChangePrice || isView" ng-model="item.finalprice" /></td>
+                            <td ng-hide="isView"><button type="button" class="btn btn-xs btn-primary" ng-click="Delete(item)">Delete</button></td>
+                        </tr>
+                    </tbody>
+                </table>
+
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-5">
+            <label for="inputEmail3" class="col-md-7 control-label">{{Created}}/{{Total}}</label>
+            <label for="inputEmail3" class="col-md-5 control-label">{{TotalAmount | number:2}}</label>
+        </div>
+        <div class="col-md-7">
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="isView || !CanClear" ng-click="Clear()">Clear</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-hide="isView" ng-click="Selected()">OK</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Validate()">Validate</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ProductSearch">
+    <div class="ngdialog-message">
+        <div class="table-responsive mailbox-messages">
+            <table fixed-header="150px" class="fixed_table">
+                <thead>
+                    <tr>
+                        <th style="width:100px">Name</th>
+                        <th style="width:150px">Detail</th>
+                        <th style="width:40px">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="item in PopupList">
+                        <td>{{item.printingname}}</td>
+                        <td>{{item.display}}</td>
+                        <td><button type="button" class="btn btn-xs btn-primary" ng-click="Selected(item)">Select</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="LastPriceInfo">
+    <div class="ngdialog-message">
+        <div class="row row-padbot-15">
+            <div class="col-md-6 no-padding">
+                <div class="col-sm-8">
+                    Last Buying Price
+                </div>
+                <div class="col-sm-4">
+                    {{LastPrice.basebuyingprice}}
+                </div>
+            </div>
+
+            <div class="col-md-6 no-padding">
+                <div class="col-sm-8">
+                    Last Selling Price
+                </div>
+                <div class="col-sm-4">
+                    {{LastPrice.sellingprice}}
+                </div>
+            </div>
+        </div>
+        <div class="row row-padbot-15">
+            <div class="col-md-6 no-padding">
+                <div class="col-sm-8">
+                    Last Margin
+                </div>
+                <div class="col-sm-4">
+                    {{LastPrice.marginpercentage}}
+                </div>
+            </div>
+            <div class="col-md-6 no-padding">
+                <div class="col-sm-8">
+                    Last Entry On
+                </div>
+                <div class="col-sm-4">
+                    {{LastPrice.createdon|date:'dd-MM-yyyy'}}
+                </div>
+            </div>
+        </div>
+
+        <div class="row row-padbot-15">
+
+            <table fixed-header="250px">
+                <thead>
+                    <tr>
+                        <th class="no-padding" width="70px">Date</th>
+                        <th class="no-padding" width="70px">P.Price</th>
+                        <th class="no-padding" width="70px">S.Margin</th>
+                        <th class="no-padding" width="70px">S.Price</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="item in PopupList">
+                        <td>{{item.createdon|date:'dd-MM-yyyy'}}</td>
+                        <td>{{item.basebuyingprice}}</td>
+                        <td>{{item.marginpercentage}}%</td>
+                        <td>{{item.sellingprice}}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="PriceSearch">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="row row-padbot-15">
+                <div class="col-sm-4">
+                    Pricing Config
+                </div>
+                <div class="col-sm-3">
+                    {{Price.Mechanism}}
+                </div>
+                <div class="col-sm-3">
+                    {{Price.Value}}
+                </div>
+                <div class="col-sm-2">
+                    {{Price.Discount}}
+                </div>
+            </div>
+            <div class="row row-padbot-15">
+                <div class="col-sm-12">
+                    <button type="button" class="btn btn-xs btn-primary pull-right" ng-click="Selected(Price.Value,Price.Discount)">Select</button>
+                </div>
+            </div>
+
+            <div class="row row-padbot-15">
+                <div class="col-sm-4">
+                    Last Price
+                </div>
+                <div class="col-sm-3">
+
+                </div>
+                <div class="col-sm-3">
+                    {{Price.LastPrice}}
+                </div>
+                <div class="col-sm-2">
+                    {{Price.LastDiscount}}
+                </div>
+            </div>
+            <div class="row row-padbot-15">
+                <div class="col-sm-12">
+                    <button type="button" class="btn btn-xs btn-primary pull-right" ng-click="Selected(Price.LastPrice,Price.LastDiscount)">Select</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+
+<script type="text/ng-template" id="POAllocation">
+    <h4>
+        Purchase Order Item List
+    </h4>
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <table fixed-header="250px">
+                <thead>
+                    <tr>
+                        <th class="no-padding" width="80px">Date</th>
+                        <th class="no-padding" width="100px">PO No</th>
+                        <th class="no-padding" width="120px">PO type</th>
+                        <th class="no-padding" width="150px">Description</th>
+                        <th class="no-padding" width="80px">Cost</th>
+                        <th class="no-padding" width="100px">Design</th>
+                        <th class="no-padding" width="60px">Ord</th>
+                        <th class="no-padding" width="60px">Bal</th>
+                        <th class="no-padding" width="80px">R.Qty</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="item in PopupList">
+                        <td>{{item.podate|date:'dd/MM/yyyy'}}</td>
+                        <td style="padding-left:5px;padding-right:5px">{{item.pono}}</td>
+                        <td>{{item.potypename}}</td>
+                        <td>{{item.description}}</td>
+                        <td align="right" style="padding-right:10px">{{item.price}}</td>
+                        <td>{{item.designid}}</td>
+                        <td>{{item.order}}/{{item.maxqty}}</td>
+                        <td>{{item.balance-item.currentorderqty}}</td>
+                        <td>
+                            <input type="text" class="input-sm form-control" ng-change="QtyChanged()"
+                                   tablecell ng-model="item.qty" />
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-6">
+            <span>Required </span> {{buyingqty}}
+            <span>Order </span> {{orderqty}}
+        </div>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ChooseMfgSKU">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <label for="inputEmail3" class="col-md-3 control-label">Colour</label>
+            <div class="col-md-9">
+                <select class="form-control" select2='Colour'
+                        style="width:100%;"
+                        ng-model="groupid"
+                        ng-change="ColourChanged()"
+                        options="item.id as item.display for item in GroupList track by item.id"></select>
+            </div>
+        </div>
+        <div class="col-md-12" style="margin-top:10px" id="grid">
+
+        </div>
+    </div>
+    <div class="ngdialog-buttons" style="margin-right:15px">
+        <div class="col-md-3" style="padding-right:0px">
+            <input type="text" class="input-sm form-control" placeholder="Cost" ng-model="buyingprice" />
+        </div>
+        <div class="col-md-3" style="padding-left:0px">
+            <input type="text" class="input-sm form-control" placeholder="Discount" ng-model="purchasediscount" />
+        </div>
+        <div class="col-md-6" style="padding-right:0px;padding-top:5px">
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ChooseLocation">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Location</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <select class="form-control" select2='Purchase Entry Location'
+                            style="width:100%;"
+                            ng-model="retaillocationid"
+                            options="item.id as item.name for item in RetialLocations track by item.id"></select>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ChooseCompany">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Company</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <select class="form-control" select2='Company'
+                            style="width:100%;"
+                            ng-model="companyid"
+                            options="item.id as item.name for item in BuyingCompany track by item.id"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Location</label>
+                <div class="input-group input-group-sm col-sm-6 no-padding">
+                    <select class="form-control" select2='Transfer to'
+                            style="width:100%;"
+                            ng-model="retaillocationid"
+                            options="item.id as item.name for item in RetialLocations track by item.id"></select>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="UploadBarcode">
+    <div class="ngdialog-message">
+        <div class="md-col-12" style="margin-bottom:10px">
+            <div class="md-col-12">
+                <div class="input-group input-group-sm col-md-12">
+                    <input type="text" class="form-control input-sm" ng-model="serialno" style="width:100%" onkeyenter="AddBarcode()" />
+                    <span class="input-group-btn" style="width:10px">
+                        <file-upload class="btn btn-xs btn-primary btn-rad btn-trans file-upload"
+                                     resize="true" max-width="1280"
+                                     max-height="1280" preview="false" ng-model="barcodefile"
+                                     filemodel="barcodefile"
+                                     onuploadcomplete='fileuploadedcomplete'
+                                     filetype="DATA"
+                                     uri='File/UploadXLSX/{{UserInfo.OrganizationID}}/'
+                                     multiple="false">
+                            <i class="fa fa-upload">&nbsp;</i>
+                        </file-upload>
+                    </span>
+                </div>
+            </div>
+            <div class="table-responsive mailbox-messages">
+                <table fixed-header="300px" class="fixed_table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px">SL</th>
+                            <th style="width:120px" ng-repeat="scode in BarcodeListColumns">
+                                <div class="th-inner">
+                                    <input style="display:inline" type="checkbox" ng-model="scode.selected" />
+                                    <span style="display:inline">{{scode.name}}</span>
+                                </div>
+                            </th>
+                            <th style="width:120px">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr ng-repeat="item in BarcodeList track by $index" ng-class="FilledStle">
+                            <td>
+                                <div style="display:inline">
+                                    &nbsp;&nbsp;<input type="checkbox" ng-model="item.selected" ng-change="ItemSelected(item,BarcodeList)" />
+                                </div>
+                                <div style="display:inline">{{item.sno}}</div>
+
+                            </td>
+                            <td ng-repeat="scode in item.codes track by $index">{{scode}}</td>
+                            <td>
+                                <button class="warning" ng-click="DeleteBarcode(item)">
+                                    <i class="fa fa-trash" style="font-size:large;color:orangered"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="ngdialog-buttons">
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="Save()">Save</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="ManageAttribute">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Attribute</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2='Attribute'
+                            style="width:100%;"
+                            ng-model="type"
+                            options="item.id as item.name for item in AttributeList track by item.id"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Code</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <input type="text" class="input-sm form-control" placeholder="Code"
+                           ng-model="code" focusid="code" focusonenter="name">
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Name</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <input type="text" class="input-sm form-control" placeholder="Name"
+                           ng-model="name" focusid="name" focusonenter="name">
+
+                </div>
+            </div>
+        </div>
+
+
+        <div class="md-col-12" ng-show="type == 'PRODUCT'">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Type</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2="" name="state" ng-model="producttype"
+                            options="item.id as item.name for item in ProductType track by item.id"
+                            focusid="producttype" focusonenter="productcode"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12" ng-show="type == 'PRODUCT'">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Purchase Tax</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2="" style="width: 100%;" ng-model="purchasetaxid" options="item.id as item.name for item in Sales track by item.id" focusid="salestaxid" focusonenter="purchasetaxid"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12" ng-show="type == 'PRODUCT'">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Sales Tax</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2="" style="width: 100%;" ng-model="salestaxid" options="item.id as item.name for item in Sales track by item.id" focusid="salestaxid" focusonenter="purchasetaxid"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12" ng-show="type == 'PRODUCT'">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Barcode Mode</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2="" style="width: 100%;" ng-model="barcodemode" options="item.id as item.name for item in BarcodeMode track by item.id"></select>
+                </div>
+            </div>
+        </div>
+
+        <div class="md-col-12" ng-show="type == 'PRODUCT'">
+            <div class="form-group">
+                <label for="inputEmail3" class="col-md-3 control-label">Selling Mode</label>
+                <div class="input-group input-group-sm col-sm-9 no-padding">
+                    <select class="form-control" select2="" style="width: 100%;" ng-model="sellingmode" options="item.id as item.name for item in SellingMode track by item.id" focusid="sellingmode" focusonenter="barcodeprefix"></select>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+
+
+
+<script type="text/ng-template" id="UpdateImage">
+    <div class="ngdialog-message">
+        <div class="col-md-12 no-padding" ng-hide="ShowSnap">
+            <video id="video" width="640" height="480" autoplay></video>
+        </div>
+
+        <div class="col-md-12 no-padding" ng-show="ShowSnap">
+            <canvas id="canvas" width="640" height="480"></canvas>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <button type="button" ng-show="CurrentImage != '' || ShowSnap" class="ngdialog-button ngdialog-button-primary pull-left" ng-click="LaunchVideo()">
+            Camera
+        </button>
+        <button type="button" ng-hide="CurrentImage != '' || ShowSnap" class="ngdialog-button ngdialog-button-primary pull-left" focusid="capture"
+                onkeyenter="Capture(true)" ng-click="Capture(false)">
+            Capture
+        </button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" ng-click="closeThisDialog()">Close</button>
+        <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" focusid="save" ng-click="Save()">Save</button>
+    </div>
+</script>
+
+
+<script type="text/ng-template" id="ShowAddDesign">
+    <div class="ngdialog-message">
+
+        <div class="col-md-12 no-padding">
+            <label for="inputEmail3" style="width:100%" class="control-label">Add New Design</label>
+        </div>
+
+        <div class="col-md-12 no-padding">
+            <div class="col-md-12 no-padding">
+                <input type="text" class="input-sm form-control" placeholder="Name"
+                       ng-model="design" focusid="name" focusonenter="name">
+            </div>
+        </div>
+
+        <div class="col-md-12 no-padding">
+            &nbsp;
+        </div>
+
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-4 no-padding pull-left" ng-show="ParentScope.system_designidautoid">
+            <label for="inputEmail3" class="control-label">Auto Number</label>
+            <input type="checkbox"
+                   class="pull-right"
+                   ng-model="autonumber">
+        </div>
+        <div>
+            <div class="form-group col-md-4 pull-left">
+                <div class="col-md-2">
+                    <input type="checkbox" class="icheckbox_flat-green" ng-model="isall" />
+                </div>
+                <label for="inputEmail3" class="col-md-8 control-label">For All</label>
+            </div>
+            <div>
+                <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" ng-click="closeThisDialog()">Close</button>
+                <button type="button" class="ngdialog-button ngdialog-button-primary pull-right" focusid="save" ng-click="Save()">Save</button>
+            </div>
+        </div>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ImportPODialog">
+    <div class="ngdialog-message">
+        <h4 style="margin-top:0;">Import Purchase Order Items</h4>
+        <p class="text-muted">Grouped by Global / Range / Design. Multi-size lines list sizes on the next row (Product–Design). Edit Cost, Margin%, Discount% or Final using invoice rules.</p>
+        <div style="overflow:auto;max-height:420px;">
+            <table class="fixed_table table table-bordered table-condensed" style="margin-bottom:0;table-layout:fixed;min-width:980px;">
+                <thead>
+                    <tr>
+                        <th style="width:28px;"><input type="checkbox" ng-model="selectAll" ng-change="TogglePoImportAll()" /></th>
+                        <th style="width:120px;cursor:pointer;" ng-click="SortPoImport('productname')">
+                            Product <i ng-class="PoImportSortIcon('productname')"></i>
+                        </th>
+                        <th style="width:80px;cursor:pointer;" ng-show="system_supportglobalcode" ng-click="SortPoImport('globalcode')">
+                            Global Code <i ng-class="PoImportSortIcon('globalcode')"></i>
+                        </th>
+                        <th style="width:60px;cursor:pointer;" ng-show="system_supportglobalcode" ng-click="SortPoImport('rangecode')">
+                            Range <i ng-class="PoImportSortIcon('rangecode')"></i>
+                        </th>
+                        <th style="width:60px;cursor:pointer;" ng-click="SortPoImport('pono')">
+                            PO <i ng-class="PoImportSortIcon('pono')"></i>
+                        </th>
+                        <th style="width:80px;cursor:pointer;" ng-click="SortPoImport('designid')">
+                            Design <i ng-class="PoImportSortIcon('designid')"></i>
+                        </th>
+                        <th style="width:70px;">Qty</th>
+                        <th style="width:70px;" ng-hide="system_hidecostinventory">Cost</th>
+                        <th style="width:55px;" ng-hide="system_hidecostinventory">PD%</th>
+                        <th style="width:70px;" ng-hide="system_hidecostinventory">Margin%</th>
+                        <th style="width:70px;">Disc%</th>
+                        <th style="width:80px;">Final</th>
+                    </tr>
+                </thead>
+                <tbody ng-repeat="group in PoImportGroups | filter:PoImportRowFilter | orderBy:poImportSort.field:poImportSort.reverse">
+                    <!-- Single size: flat row -->
+                    <tr ng-if="!group.isJump">
+                        <td><input type="checkbox" ng-model="group.selected" ng-disabled="group.sizes[0].qty<=0" /></td>
+                        <td>{{group.productname}}</td>
+                        <td ng-show="system_supportglobalcode">{{group.globalcode}}</td>
+                        <td ng-show="system_supportglobalcode">{{group.rangecode}}</td>
+                        <td>{{group.pono}}</td>
+                        <td>{{group.designid}}</td>
+                        <td>
+                            <input type="text" class="input-sm form-control" ng-model="group.sizes[0].qty" ng-change="PoImportQtyChanged(group.sizes[0])" />
+                            <div class="text-muted" style="font-size:11px;margin-top:2px;">{{group.sizes[0].sizename}} / Avail {{group.sizes[0].balance}}</div>
+                        </td>
+                        <td ng-hide="system_hidecostinventory"><input type="text" class="input-sm form-control" ng-model="group.sizes[0].basebuyingprice" ng-change="PoImportCostChanged(group.sizes[0])" /></td>
+                        <td ng-hide="system_hidecostinventory"><input type="text" class="input-sm form-control" ng-model="group.sizes[0].purchasediscountpercentage" ng-change="PoImportPdChanged(group.sizes[0])" /></td>
+                        <td ng-hide="system_hidecostinventory"><input type="text" class="input-sm form-control" ng-model="group.sizes[0].marginpercentage" ng-change="PoImportMarginChanged(group.sizes[0])" /></td>
+                        <td><input type="text" class="input-sm form-control" ng-model="group.sizes[0].salediscountpercentage" ng-change="PoImportDiscountChanged(group.sizes[0])" /></td>
+                        <td><input type="text" class="input-sm form-control" ng-model="group.sizes[0].finalprice" ng-change="PoImportFinalChanged(group.sizes[0])" /></td>
+                    </tr>
+
+                    <!-- Multi size: header row + size/qty detail under Product–Design -->
+                    <tr ng-if="group.isJump">
+                        <td rowspan="2" style="vertical-align:top;">
+                            <input type="checkbox" ng-model="group.selected" />
+                        </td>
+                        <td>{{group.productname}}</td>
+                        <td ng-show="system_supportglobalcode">{{group.globalcode}}</td>
+                        <td ng-show="system_supportglobalcode">{{group.rangecode}}</td>
+                        <td>{{group.pono}}</td>
+                        <td>{{group.designid}}</td>
+                        <td>{{GroupTotalQty(group)}}</td>
+                        <td ng-hide="system_hidecostinventory">
+                            <input type="text" class="input-sm form-control" ng-model="group.basebuyingprice" ng-change="PoImportGroupCostChanged(group)" />
+                        </td>
+                        <td ng-hide="system_hidecostinventory">
+                            <input type="text" class="input-sm form-control" ng-model="group.purchasediscountpercentage" ng-change="PoImportGroupPdChanged(group)" />
+                        </td>
+                        <td ng-hide="system_hidecostinventory">
+                            <input type="text" class="input-sm form-control" ng-model="group.marginpercentage" ng-change="PoImportGroupMarginChanged(group)" />
+                        </td>
+                        <td>
+                            <input type="text" class="input-sm form-control" ng-model="group.salediscountpercentage" ng-change="PoImportGroupDiscountChanged(group)" />
+                        </td>
+                        <td>
+                            <input type="text" class="input-sm form-control" ng-model="group.finalprice" ng-change="PoImportGroupFinalChanged(group)" />
+                        </td>
+                    </tr>
+                    <tr ng-if="group.isJump">
+                        <td colspan="{{system_supportglobalcode ? 5 : 3}}" style="padding:4px;background:#fafafa;">
+                            <table class="table table-condensed table-bordered" style="margin:0;width:auto;min-width:60%;">
+                                <tr>
+                                    <td ng-repeat="s in group.sizes" style="text-align:center;font-weight:600;background:#f0f0f0;padding:2px 6px;">{{s.sizename || '-'}}</td>
+                                </tr>
+                                <tr>
+                                    <td ng-repeat="s in group.sizes" style="padding:2px;min-width:56px;">
+                                        <input type="text" class="input-sm form-control text-center" ng-model="s.qty" ng-change="PoImportQtyChanged(s)" />
+                                    </td>
+                                </tr>
+                                <tr ng-if="group.jumpPriceApplied">
+                                    <td ng-repeat="s in group.sizes" style="padding:2px;min-width:56px;text-align:center;font-size:11px;color:#337ab7;font-weight:600;">
+                                        {{(s.finalprice || s.sellingprice || 0) | number:0}}
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                        <td><button class="btn btn-info btn-sm" style="margin-top:20px"
+                            ng-click="JumpPricing(group)"><i class="fa fa-calculator"></i>
+                        </button></td>
+                        <td ng-hide="system_hidecostinventory"></td>
+                        <td ng-hide="system_hidecostinventory"></td>
+                        <td ng-hide="system_hidecostinventory"></td>
+                        <td></td>
+                        <td></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="text-muted" ng-show="!PoImportGroups.length">No open PO lines with balance for this supplier.</div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-7" style="display:flex;align-items:center;flex-wrap:nowrap;gap:12px;white-space:nowrap;float:left;padding:0;">
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+                <label class="control-label" style="margin:0;">PD%</label>
+                <input type="checkbox" ng-model="HasPurchaseDiscount" style="margin:0;" />
+                <div class="input-group input-group-sm" ng-show="HasPurchaseDiscount" style="width:auto;display:inline-table;vertical-align:middle;">
+                    <input type="text" class="input-sm form-control" style="width:50px;" ng-model="PurchaseDiscount" />
+                    <span class="input-group-btn" style="width:10px;">
+                        <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="ApplyPurchaseDiscount()">
+                            <i class="glyphicon glyphicon-plus-sign"></i>
+                        </button>
+                    </span>
+                </div>
+            </span>
+            <span ng-hide="system_hidecostinventory" style="display:inline-flex;align-items:center;gap:6px;">
+                <label class="control-label" style="margin:0;">Margin%</label>
+                <input type="checkbox" ng-model="HasMarginPercent" style="margin:0;" />
+                <div class="input-group input-group-sm" ng-show="HasMarginPercent" style="width:auto;display:inline-table;vertical-align:middle;">
+                    <input type="text" class="input-sm form-control" style="width:50px;" ng-model="MarginPercent" />
+                    <span class="input-group-btn" style="width:10px;">
+                        <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="ApplyMarginPercent()">
+                            <i class="glyphicon glyphicon-plus-sign"></i>
+                        </button>
+                    </span>
+                </div>
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+                <label class="control-label" style="margin:0;">Disc%</label>
+                <input type="checkbox" ng-model="HasSaleDiscount" style="margin:0;" />
+                <div class="input-group input-group-sm" ng-show="HasSaleDiscount" style="width:auto;display:inline-table;vertical-align:middle;">
+                    <input type="text" class="input-sm form-control" style="width:50px;" ng-model="SaleDiscountPercent" />
+                    <span class="input-group-btn" style="width:10px;">
+                        <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="ApplySaleDiscountPercent()">
+                            <i class="glyphicon glyphicon-plus-sign"></i>
+                        </button>
+                    </span>
+                </div>
+            </span>
+
+
+        </div>
+
+        <button type="button" class="ngdialog-button btn btn-primary pull-right" ng-click="ImportSelectedPoRows()" ng-disabled="!PoImportGroups.length">Import</button>
+        <button type="button" class="ngdialog-button btn btn-default pull-right" ng-click="closeThisDialog()">Close</button>
+        <div class="col-md-3 pull-right">
+            <input type="text" class="input-sm form-control" style="width:100%;"
+                   ng-model="filterrow"
+                   placeholder="Filter product / global / range / design" />
+        </div>        
+    </div>
+</script>

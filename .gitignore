@@ -1,0 +1,26 @@
+# Python virtual environments & caches
+.venv/
+venv/
+**/__pycache__/
+*.py[cod]
+**/.pytest_cache/
+
+# Node dependencies, caches & production builds
+**/node_modules/
+**/dist/
+*.tsbuildinfo
+
+# Local SQLite databases & uploaded test files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+quanto-api/uploads/
+
+# Environment / secrets
+.env
+.env.*
+*.log
+
+# External reference/analysis tool folder
+newone/

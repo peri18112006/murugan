@@ -1,0 +1,334 @@
+<div class="content-wrapper">
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Warehouse / Bundle Transfer
+        </h1>
+        <ol class="breadcrumb">
+            <li ng-show="ViewMode=='INBOX' && Navigation.create" style="cursor:pointer" ng-click="NewTransfer()">
+                <a><i class="fa fa-file"></i>New Transfer</a>
+            </li>
+            <li ng-show="ViewMode=='INBOX'" style="cursor:pointer" ng-click="OpenAudit()">
+                <a><i class="fa fa-check-square-o"></i>Audit</a>
+            </li>
+            <li ng-show="ViewMode=='INBOX' && selectedcount==1 && SelectedTransfer.statusid==1" style="cursor:pointer" ng-click="EditTransfer(SelectedTransfer)">
+                <a><i class="fa fa-edit"></i>Edit</a>
+            </li>
+            <li ng-show="ViewMode=='INBOX' && selectedcount==1 && SelectedTransfer.statusid==1" style="cursor:pointer" ng-click="OpenInward()">
+                <a><i class="fa fa-download"></i>Inward</a>
+            </li>
+            <li ng-show="ViewMode=='INBOX' && selectedcount==1" style="cursor:pointer" ng-click="PrintSelected()">
+                <a><i class="fa fa-print"></i>Print</a>
+            </li>
+            <li ng-show="ViewMode=='INBOX'" style="cursor:pointer" ng-click="exporttoExcel()">
+                <a><i class="fa fa-download"></i>Export</a>
+            </li>
+
+            <li ng-show="ViewMode=='NEW'" style="cursor:pointer" ng-click="Save()">
+                <a><i class="fa fa-save"></i>Save</a>
+            </li>
+            <li ng-show="ViewMode=='NEW'" style="cursor:pointer" ng-click="RemoveSelected()">
+                <a><i class="fa fa-trash"></i>Remove Bundle</a>
+            </li>
+            <li ng-show="ViewMode=='NEW' || ViewMode=='INWARD' || ViewMode=='AUDITINBOX'" style="cursor:pointer" ng-click="BackToInbox()">
+                <a><i class="fa fa-backward"></i>Back</a>
+            </li>
+            <li ng-show="ViewMode=='AUDITINBOX'" style="cursor:pointer" ng-click="exportAuditExcel()">
+                <a><i class="fa fa-download"></i>Export</a>
+            </li>
+
+            <li ng-show="ViewMode=='INWARD'" style="cursor:pointer" ng-click="SaveInward()">
+                <a><i class="fa fa-check"></i>Confirm</a>
+            </li>
+        </ol>
+    </section>
+
+    <section class="content">
+        <!-- Inbox -->
+        <div class="box box-primary" ng-show="ViewMode=='INBOX'">
+            <div class="box-body">
+                <div class="row row-padbot-15">
+                    <div class="col-md-2">
+                        <label class="control-label">From</label>
+                        <select class="form-control input-sm" select2="From" style="width:100%"
+                                ng-model="SearchCondition.fromlocationid"
+                                options="item.id as item.name for item in WarehouseLocations track by item.id"></select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="control-label">To</label>
+                        <select class="form-control input-sm" select2="To" style="width:100%"
+                                ng-model="SearchCondition.tolocationid"
+                                options="item.id as item.name for item in Location track by item.id"></select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="control-label">Status</label>
+                        <select class="form-control input-sm" select2="Status" style="width:100%"
+                                ng-model="SearchCondition.statusid"
+                                options="item.id as item.name for item in StatusList track by item.id"></select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="control-label">Date</label>
+                        <input type="text" class="form-control input-sm"
+                               daterange="SearchCondition.fromdate,SearchCondition.todate" />
+                    </div>
+                    <div class="col-md-2">
+                        <label class="control-label">Entry No</label>
+                        <input type="text" class="form-control input-sm" ng-model="SearchCondition.entryno" />
+                    </div>
+                    <div class="col-md-1" style="padding-top:22px">
+                        <button type="button" class="btn btn-primary btn-sm" ng-click="SearchInbox()">Search</button>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-12" id="inboxGrid"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- New Transfer -->
+        <div class="box box-success" ng-show="ViewMode=='NEW'">
+            <div class="box-body">
+                <div class="col-md-3">
+
+                    <div class="row row-padbot-15">
+                        <div class="col-md-6 no-padding">
+                            <label class="control-label">Entry No</label>
+                            <input type="text" class="form-control input-sm" ng-model="Transfer.entryno" readonly />
+                        </div>
+                        <div class="col-md-6 no-padding">
+                            <label class="required control-label">Date</label>
+                            <div class="input-group date">
+                                <div class="input-group-addon"><i class="fa fa-calendar"></i></div>
+                                <input type="text" class="form-control input-sm" datemodule="Transfer.entrydate"
+                                       ng-model="Transfer.entrydate" focusid="first" focusonenter="issuedby" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row row-padbot-15" ng-show="ismulticompany || Company.length>1">
+                        <label class="control-label">Company</label>
+                        <select class="form-control input-sm" select2="Company" style="width:100%"
+                                ng-model="Transfer.companyid"
+                                options="item.id as item.name for item in Company track by item.id"
+                                focusid="companyid"></select>
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="form-group required control-label">Issued Employee</label>
+                        <select class="form-control input-sm" select2="Employee" style="width:100%"
+                                ng-model="Transfer.issuedby"
+                                options="item.id as item.name for item in Employee track by item.id"
+                                focusid="issuedby" focusonenter="fromlocationid"></select>
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="form-group required control-label">From Location</label>
+                        <select class="form-control input-sm" select2="From" style="width:100%"
+                                ng-model="Transfer.fromlocationid"
+                                options="item.id as item.name for item in WarehouseLocations track by item.id"
+                                focusid="fromlocationid" focusonenter="tolocationid"></select>
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="form-group required control-label">To Location</label>
+                        <select class="form-control input-sm" select2="To" style="width:100%"
+                                ng-model="Transfer.tolocationid"
+                                options="item.id as item.name for item in Location track by item.id"
+                                focusid="tolocationid" focusonenter="vehiclenumber"></select>
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="control-label">Vehicle Number</label>
+                        <input type="text" class="form-control input-sm" ng-model="Transfer.vehiclenumber"
+                               focusid="vehiclenumber" focusonenter="sectionid" />
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="control-label">Section</label>
+                        <select class="form-control input-sm" select2="Section" style="width:100%"
+                                ng-model="Transfer.sectionid"
+                                options="item.id as item.name for item in Sections track by item.id"
+                                focusid="sectionid" focusonenter="barcode"></select>
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="control-label">Remarks</label>
+                        <textarea class="form-control input-sm" rows="2" ng-model="Transfer.remarks"></textarea>
+                    </div>
+                    <div class="row row-padbot-15">
+                        <label class="control-label">Bundles: <span style="color:orangered;font-size:large">{{Transfer.items.length || 0}}</span></label>
+                    </div>
+                </div>
+
+                <div class="col-md-9">
+                    <div class="row row-padbot-15">
+                        <div class="col-md-8">
+                            <label class="required control-label">Bundle Barcode</label>
+
+                            <div class="input-group input-group-sm">
+                                <input type="text" class="form-control input-sm" placeholder="e.g. GN26/2023/1"
+                                       ng-model="ScanBarcode" focusid="barcode" onkeyenter="AddBundle()" />
+                                <span class="input-group-btn" style="width:10px">
+                                    <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="TryAddItem()">
+                                        <i class="glyphicon glyphicon-plus-sign"></i>
+                                    </button>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-12" id="itemGrid"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Inward -->
+        <div class="box box-warning" ng-show="ViewMode=='INWARD'">
+            <div class="box-body">
+                <div class="row row-padbot-15">
+                    <div class="col-md-3 no-padding">
+                        <div class="col-md-6">
+                            <label  style="font-weight:bold" class="control-label">Entry No</label>
+                            <div>{{Transfer.entryno}}</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label  style="font-weight:bold" class="control-label">Date</label>
+                            <div>{{Transfer.entrydate | date:'dd-MM-yyyy'}}</div>
+                        </div>
+                        <div class="col-md-12">
+                            <label  style="font-weight:bold" class="control-label">Issued By</label>
+                            <div>{{LookupName(Employee, Transfer.issuedby)}}</div>
+                        </div>
+                        <div class="col-md-12">
+                            <label  style="font-weight:bold" class="control-label">From</label>
+                            <div>{{LookupName(Location, Transfer.fromlocationid)}}</div>
+                        </div>
+                        <div class="col-md-12">
+                            <label  style="font-weight:bold" class="control-label">To</label>
+                            <div>{{LookupName(Location, Transfer.tolocationid)}}</div>
+                        </div>
+
+                        <div class="col-md-12">
+                            <label  style="font-weight:bold" class="control-label">Section</label>
+                            <div>{{LookupName(Sections, Transfer.sectionid)}}</div>
+                        </div>
+                        <div class="col-md-12">
+                            <label  style="font-weight:bold" class="control-label">Remarks</label>
+                            <div>{{Transfer.remarks || '-'}}</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label  style="font-weight:bold" class="control-label">Vehicle</label>
+                            <div>{{Transfer.vehiclenumber || '-'}}</div>
+                        </div>
+
+                        <div  style="font-weight:bold" class="col-md-6">
+                            <label class="control-label">Bundles</label>
+                            <div style="color:orangered;font-size:large">{{Transfer.items.length || 0}}</div>
+                        </div>
+
+                        <div class="col-md-12 no-padding" style="border-top:2px solid grey;margin-top:30px">
+                            <div class="col-md-6">
+                                <label class="form-group required control-label">Status</label>
+                                <select class="form-control input-sm" select2="ReceiveStatus" style="width:100%"
+                                        ng-model="Transfer.statusid"
+                                        options="item.id as item.name for item in ReceiveStatusList track by item.id"></select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-group required control-label" ng-hide="Transfer.statusid == 3">Received Date</label>
+                                <label class="form-group required control-label"  ng-show="Transfer.statusid == 3">Rejected Date</label>
+                                <div class="input-group date">
+                                    <div class="input-group-addon"><i class="fa fa-calendar"></i></div>
+                                    <input type="text" class="form-control input-sm" datemodule="Transfer.receiveddate"
+                                           ng-model="Transfer.receiveddate" focusid="receiveddate" focusonenter="receivedby" />
+                                </div>
+                            </div>
+
+                        </div>
+                        
+                        <div class="col-md-12">
+                            <label class="form-group required control-label"  ng-hide="Transfer.statusid == 3">Received By</label>
+                            <label class="form-group required control-label"  ng-show="Transfer.statusid == 3">Rejected By</label>
+                            <select class="form-control input-sm" select2="ReceivedBy" style="width:100%"
+                                    ng-model="Transfer.receivedby"
+                                    options="item.id as item.name for item in Employee track by item.id"
+                                    focusid="receivedby" focusonenter="receiveremarks"></select>
+                        </div>
+
+                        <div class="col-md-12">
+
+                            <label class="form-group required control-label" ng-hide="Transfer.statusid == 3">Received Remarks</label>
+                            <label class="form-group required control-label" ng-show="Transfer.statusid == 3">Rejected Remarks</label>
+                            <textarea class="form-control input-sm" rows="2" ng-model="Transfer.receiveremarks"
+                                      focusid="receiveremarks"></textarea>
+                        </div>
+
+                    </div>
+
+
+                   
+                    <div class="col-md-9 no-padding">
+                        <div class="col-md-12" id="inwardItemGrid"></div>
+                    </div>
+                </div>
+
+
+            </div>
+        </div>
+
+        <!-- Audit Inbox -->
+        <div class="box box-info" ng-show="ViewMode=='AUDITINBOX'">
+            <div class="box-body">
+                <div class="row row-padbot-15">
+                    <div class="col-md-3">
+                        <label class="control-label">LR Entries</label>
+                        <div style="font-size:large">{{AuditList.length || 0}}</div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="control-label">Invalid</label>
+                        <div style="font-size:large;color:#c0392b">{{AuditInvalidCount || 0}}</div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="control-label">Valid</label>
+                        <div style="font-size:large;color:#27ae60">{{(AuditList.length || 0) - (AuditInvalidCount || 0)}}</div>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="control-label">Uploaded Barcodes</label>
+                        <div style="font-size:large">{{AuditBarcodeCount || 0}}</div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-12 no-padding" id="auditGrid"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script type="text/ng-template" id="BundleTransferAudit">
+    <div class="ngdialog-message">
+        <div class="col-md-12">
+            <h4 style="margin-top:0">Bundle Audit</h4>
+            <p class="text-muted">Upload xlsx / csv with bundle barcodes (e.g. GN26/2023/1). First column or any barcode column is used.</p>
+            <div class="row row-padbot-15">
+                <div class="col-md-12 no-padding">
+                    <label class="control-label">File</label>
+                    <input type="file" class="form-control input-sm" accept=".xlsx,.xls,.csv,text/csv"
+                           onchange="angular.element(this).scope().OnAuditFileSelected(this)" />
+                </div>
+            </div>
+            <div class="row row-padbot-15" ng-show="AuditFileName">
+                <div class="col-md-12 no-padding">
+                    <strong>{{AuditFileName}}</strong>
+                    — {{AuditBarcodes.length || 0}} barcode(s) loaded
+                </div>
+            </div>
+            <div class="row" ng-show="AuditError">
+                <div class="col-md-12 no-padding" style="color:#c0392b">{{AuditError}}</div>
+            </div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-12" style="padding-top:10px;padding-left:0;padding-right:0">
+            <button type="button" class="ngdialog-button ngdialog-button-primary pull-right"
+                    ng-click="ValidateAudit()" ng-disabled="!AuditBarcodes.length">Validate</button>
+            <button type="button" class="ngdialog-button ngdialog-button-secondary pull-right"
+                    ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>

@@ -1,0 +1,618 @@
+<!-- Content Wrapper. Contains page content -->
+<div class="content-wrapper">
+    <!-- Content Header (Page header) -->
+    <section class="content-header">
+        <h1>
+            <a href back-button><i class="fa fa-arrow-left" style="font-size:large"></i></a>
+            Warehouse / Invoice ({{companygst}}->{{suppliergst}})
+        </h1>
+        <ol class="breadcrumb">
+            <li ng-show="Navigation.create" style="cursor:pointer" ng-click="Clear()"><a><i class="fa fa-file"></i> New</a></li>
+            <li ng-show="Navigation.save" ng-disabled="SaveRequest" style="cursor:pointer" ng-click="Save()"><a><i class="fa fa-save"></i> Save</a></li>
+            <li ng-show="Navigation.save" ng-disabled="SaveRequest" style="cursor:pointer" ng-click="ImportInvoice()"><a><i class="fa fa-clone"></i> Clone Invoice</a></li>
+            <li ng-show="Navigation.delete" style="cursor:pointer" ng-click="Delete()"><a><i class="fa fa-trash"></i> Delete</a></li>
+            <li ng-show="Navigation.search" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('SEARCH')"><a><i class="fa fa-search"></i> Search</a></li>
+            <li ng-show="Navigation.edit" style="cursor:pointer" ng-click="SwitchPanel();Navigation.SetMode('EDIT')"><a><i class="fa fa-backward"></i> Back</a></li>
+            <li ng-show="Navigation.create" style="cursor:pointer" ng-click="Download()"><a><i class="fa fa-print"></i> Print Invoice</a></li>
+            <li ng-show="Navigation.searchentity && SearchResult.length>0" style="cursor:pointer" ng-click="exporttoExcel(igrid,'InvoiceEntryReport', 'lrinvoice')"><a><i class="fa fa-download"></i> Export</a></li>
+            <li ng-show="Navigation.searchentity && SearchResult.length>0 && selectedcount>0"
+                style="cursor:pointer" ng-click="ChangeSettled(true)"><a><i class="fa fa-edit"></i> Mark Settled</a></li>
+            <li ng-show="Navigation.searchentity && SearchResult.length>0 && selectedcount>0"
+                style="cursor:pointer" ng-click="ChangeSettled(false)"><a><i class="fa fa-edit"></i> Mark Unsettled</a></li>
+            <li ng-show="Navigation.searchentity && supportapproval && (intray_pur_prt || intray_invoice) && selectedcount>0" style="cursor:pointer"
+                ng-click="ChangeStatus(true)"><a><i class="fa fa-user-plus"></i> Approve ({{selectedcount}})</a></li>
+            <li ng-show="Navigation.searchentity && supportapproval && (intray_pur_prt || intray_invoice) && selectedcount>0" style="cursor:pointer"
+                ng-click="ChangeStatus(false)"><a><i class="fa fa-user-times"></i> Reject ({{selectedcount}})</a></li>
+            <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="Search()"><a><i class="fa fa-search-plus"></i> Search</a></li>
+        </ol>
+    </section>
+
+    <!-- Main content -->
+    <section class="content invoice-content-area">
+        <div class="box box-primary invoice-page-box" ng-hide="ShowSearch">
+            <div class="box-body invoice-form">
+
+                <!-- TOP SECTION: Company, Supplier, Entry Date, Invoice Date, Invoice No, LR No, LR Expense -->
+                <div class="invoice-top-card">
+                    <div class="invoice-top-grid">
+                        <div class="invoice-field">
+                            <label class="required control-label">Company</label>
+                            <select class="form-control input-sm" select2="Buying Company"
+                                    options="item.id as item.name for item in BuyingCompany track by item.id"
+                                    ng-model="InvoiceItem.companyid"
+                                    ng-change="CompanyChanged()"
+                                    focusid="companyid" focusonenter="suppliercompanyid"></select>
+                        </div>
+
+                        <div class="invoice-field">
+                            <label class="required control-label">Supplier</label>
+                            <select class="form-control input-sm" select2="Supplier Company"
+                                    options="item.id as item.name for item in SupplierCompany track by item.id"
+                                    ng-model="InvoiceItem.suppliercompanyid"
+                                    focusid="suppliercompanyid"
+                                    ng-change="SupplierCompChanged()"
+                                    focusonenter="invoiceno"></select>
+                        </div>
+
+                        <div class="invoice-field">
+                            <label class="required control-label">Entry Date</label>
+                            <input type="text" class="form-control input-sm" focusid="entrydate"
+                                   ng-disabled="disableinvoiceentrydate"
+                                   focusonenter="taxamounton" datemodule="InvoiceItem.entrydate"
+                                   ng-model="InvoiceItem.entrydate">
+                        </div>
+
+                        <div class="invoice-field">
+                            <label class="required control-label">Invoice Date</label>
+                            <input type="text" class="form-control input-sm"
+                                   focusid="invoicedate" focusonenter="taxamounton"
+                                   datemodule="InvoiceItem.invoicedate"
+                                   ng-model="InvoiceItem.invoicedate">
+                        </div>
+
+                        <div class="invoice-field">
+                            <label class="required control-label">Invoice No</label>
+                            <input type="text" class="form-control input-sm" placeholder="e.g. KWC/26-27/1201"
+                                   focusid="invoiceno" focusonenter="invoicedate"
+                                   ng-model="InvoiceItem.invoiceno">
+                        </div>
+
+                        <div class="invoice-field">
+                            <label class="required control-label">LR No</label>
+                            <input type="text" class="form-control input-sm" placeholder="Auto / LR No"
+                                   ng-model="Invoice.lrnoInfo">
+                        </div>
+
+                        <div class="invoice-field">
+                            <label class="required control-label">LR Expense</label>
+                            <div class="invoice-lrexpense-box">
+                                <input type="number" step="0.01" class="form-control input-sm"
+                                       ng-model="Invoice.lrexpense" ng-readonly="true" ng-show="!Invoice.editlrexpense">
+                                <input type="number" step="0.01" class="form-control input-sm"
+                                       ng-model="Invoice.lrnewexpense" ng-show="Invoice.editlrexpense">
+                                <button type="button" class="btn btn-success btn-xs" title="Save LR Expense"
+                                        ng-show="Invoice.editlrexpense" ng-click="LRExpenseChanged('Save')">
+                                    <i class="fa fa-check"></i>
+                                </button>
+                                <button type="button" class="btn btn-danger btn-xs" title="Cancel"
+                                        ng-show="Invoice.editlrexpense" ng-click="LRExpenseChanged('Cancel')">
+                                    <i class="fa fa-close"></i>
+                                </button>
+                                <button type="button" class="btn btn-default btn-xs" title="Edit LR Expense"
+                                        ng-hide="Invoice.editlrexpense" ng-click="LRExpenseChanged('Show')">
+                                    <i class="fa fa-edit"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="invoice-top-checks">
+                            <label class="invoice-inline-check">
+                                <input type="checkbox" class="flat-red" ng-model="InvoiceItem.isinterstatesale">
+                                <span>Interstate</span>
+                            </label>
+                            <label class="invoice-inline-check">
+                                <input type="checkbox" class="flat-red" ng-model="InvoiceItem.iscreditnote">
+                                <span>Credit Note</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MAIN WORKSPACE: LEFT (Item Entry Table + Controls + History) + RIGHT (Totals + PO) -->
+                <div class="invoice-main-split">
+                    <div class="invoice-left-col">
+
+                        <!-- FULL-WIDTH INVOICE ITEM ENTRY TABLE -->
+                        <div class="invoice-items-card">
+                            <div class="invoice-items-table-wrap">
+                                <table class="invoice-grid-table" id="resulttable">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 14%;">Type</th>
+                                            <th style="width: 12%;">Amount On</th>
+                                            <th style="width: 9%;">Dis%</th>
+                                            <th style="width: 11%;">Discount</th>
+                                            <th style="width: 17%;">Tax</th>
+                                            <th style="width: 13%;">T.Value</th>
+                                            <th style="width: 13%;">Nett Amount</th>
+                                            <th style="width: 11%; text-align: center;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr class="invoice-entry-row">
+                                            <td>
+                                                <select class="form-control input-sm" select2="Amount On"
+                                                        options="item.id as item.name for item in EntryTypes track by item.id"
+                                                        ng-model="InvoiceTax.type" ng-change="typeChanged()"
+                                                        focusid="entrytype" onkeyenter="validatetype()"></select>
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.01" class="form-control input-sm" placeholder="0.00"
+                                                       ng-change="Compute('amounton')" ng-model="InvoiceTax.amounton"
+                                                       onkeyenter="calculator('amounton')" focusid="taxamounton" focusonenter="taxdiscountpercentage">
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.01" class="form-control input-sm" placeholder="0"
+                                                       ng-change="Compute('discountpercentage')" ng-model="InvoiceTax.discountpercentage"
+                                                       focusid="taxdiscountpercentage" onkeyenter="validatediscountpercent()">
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.01" class="form-control input-sm" placeholder="0.00"
+                                                       ng-change="Compute('discount')" ng-model="InvoiceTax.discount"
+                                                       focusid="taxdiscount" onkeyenter="validatetax()">
+                                            </td>
+                                            <td>
+                                                <div ng-show="InvoiceTax.typeinfo.tax">
+                                                    <select class="form-control input-sm" select2="Tax"
+                                                            ng-options="item.code as item.name for item in purchaseTax track by item.code"
+                                                            ng-model="InvoiceTax.taxid" ng-change="taxChanged()"
+                                                            focusid="taxtaxid" focusonenter="taxnetamount"></select>
+                                                </div>
+                                            </td>
+                                            <td style="text-align:center;">
+                                                <span class="invoice-tax-pill" ng-show="InvoiceTax.typeinfo.tax && InvoiceTax.typeinfo.id != 8">
+                                                    {{InvoiceTax.taxamount}} @ {{InvoiceTax.percentage}}%
+                                                </span>
+                                                <input type="number" step="0.01"
+                                                       ng-hide="InvoiceTax.typeinfo.tax && InvoiceTax.typeinfo.id != 8"
+                                                       class="form-control input-sm" placeholder="0.00"
+                                                       ng-change="Compute('taxamount')" ng-model="InvoiceTax.taxamount"
+                                                       focusid="taxamount" focusonenter="taxnetamount">
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.01" class="form-control input-sm" placeholder="0.00"
+                                                       ng-change="Compute('netamount')" ng-model="InvoiceTax.netamount"
+                                                       onkeyenter="AddTaxItem()" focusid="taxnetamount">
+                                            </td>
+                                            <td style="text-align: center;">
+                                                <div style="display:inline-flex; gap:4px; width:100%; justify-content:center;">
+                                                    <button type="button" class="btn btn-sm btn-primary invoice-add-btn"
+                                                            ng-click="AddTaxItem()">
+                                                        <i class="fa fa-plus"></i> {{InvoiceTax.editingIndex >= 0 ? 'Update' : 'Add'}}
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-default"
+                                                            ng-show="InvoiceTax.editingIndex >= 0"
+                                                            ng-click="CancelEditTaxItem()" title="Cancel Edit">
+                                                        <i class="fa fa-times"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+
+                                        <tr ng-repeat="item in InvoiceItem.Lrinvoicetaxitems">
+                                            <td style="font-weight: 500;">{{SearchRef(item.type,EntryTypes)}}</td>
+                                            <td class="text-right">{{item.amounton}}</td>
+                                            <td class="text-right">{{item.discountpercentage}}</td>
+                                            <td class="text-right">{{item.discount}}</td>
+                                            <td>{{SearchRef(item.taxid,purchaseTaxActual)}}</td>
+                                            <td class="text-right">{{item.taxamount}} @ {{item.percentage}}%</td>
+                                            <td class="text-right" style="font-weight: 600;">{{item.netamount}}</td>
+                                            <td style="text-align: center;">
+                                                <div style="display:inline-flex; gap:4px;">
+                                                    <button type="button" class="btn btn-info btn-xs"
+                                                            ng-click="ManageInvoiceTypeItem('edittax',item)" title="Edit item">
+                                                        <i class="fa fa-edit"></i>
+                                                    </button>
+                                                    <button type="button" class="btn btn-danger btn-xs"
+                                                            ng-click="ManageInvoiceTypeItem('deletetax',item)" title="Delete item">
+                                                        <i class="fa fa-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        <tr ng-if="!InvoiceItem.Lrinvoicetaxitems || InvoiceItem.Lrinvoicetaxitems.length == 0">
+                                            <td colspan="8" class="courier-subtable-empty">
+                                                Enter Type, Amount On, Discount / Tax above and click <b>+ Add</b> to add invoice items.
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="alert alert-danger invoice-item-error" ng-show="TaxItemError">
+                                <i class="fa fa-exclamation-circle"></i> {{TaxItemError}}
+                            </div>
+                        </div>
+
+                        <!-- CONTROLS BELOW ITEM TABLE: Bill Value, Expense %, Expense ₹, Pieces, Bundles, Checkboxes, Add Invoice -->
+                        <div class="invoice-mid-card">
+                            <div class="invoice-mid-grid">
+                                <div class="invoice-field">
+                                    <label class="control-label">Bill Value</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" focusid="billvalue"
+                                           focusonenter="expensepercentage" ng-model="InvoiceItem.billvalue"
+                                           onkeyenter="calculator('billvalue')">
+                                </div>
+                                <div class="invoice-field">
+                                    <label class="control-label">Expense %</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" focusid="expensepercentage"
+                                           focusonenter="expenseperpiece" ng-model="InvoiceItem.expensepercentage"
+                                           ng-change="CalculateTotal(false)">
+                                </div>
+                                <div class="invoice-field">
+                                    <label class="control-label">Expense ₹</label>
+                                    <input type="number" step="0.01" class="form-control input-sm" focusid="expenseperpiece"
+                                           focusonenter="noofpieces" ng-model="InvoiceItem.expenseperpiece">
+                                </div>
+                                <div class="invoice-field">
+                                    <label class="control-label">Pieces</label>
+                                    <input type="number" class="form-control input-sm" focusid="noofpieces"
+                                           focusonenter="noofbundle" ng-model="InvoiceItem.noofpieces"
+                                           ng-change="CalculatePless()">
+                                </div>
+                                <div class="invoice-field">
+                                    <label class="control-label">Bundles</label>
+                                    <input type="number" class="form-control input-sm"
+                                           ng-model="InvoiceItem.noofbundle" focusid="noofbundle"
+                                           ng-change="CalculatePless()">
+                                </div>
+                            </div>
+
+                            <div class="invoice-mid-bottom">
+                                <div class="invoice-checks-wrap">
+                                    <label class="invoice-inline-check">
+                                        <input type="checkbox" ng-model="InvoiceItem.isinclusivetax" ng-change="Compute('taxid')">
+                                        <span>Tax Included On Price</span>
+                                    </label>
+                                    <label class="invoice-inline-check">
+                                        <input type="checkbox" ng-model="InvoiceItem.isinclusivediscount" ng-change="CalculateTotal(false)">
+                                        <span>Discount on Total Value</span>
+                                    </label>
+                                    <label class="invoice-inline-check">
+                                        <input type="checkbox" ng-model="InvoiceItem.hastds" ng-change="ComputeTDS()">
+                                        <span>TDS</span>
+                                    </label>
+                                    <button type="button" class="btn btn-success btn-xs"
+                                            ng-show="InvoiceItem && InvoiceItem!=null && InvoiceItem.baseamount>0"
+                                            ng-click="ComputeTDS()">Refresh</button>
+                                    <label class="invoice-inline-check">
+                                        <input type="checkbox" ng-model="InvoiceItem.isvendorbill">
+                                        <span>Internal Vendor</span>
+                                    </label>
+                                    <label class="invoice-inline-check">
+                                        <input type="checkbox" ng-model="InvoiceItem.isrcm">
+                                        <span>RCM</span>
+                                    </label>
+                                    <label class="invoice-inline-check">
+                                        <input type="checkbox" ng-model="InvoiceItem.hascommission">
+                                        <span>Agent Commission</span>
+                                    </label>
+                                </div>
+
+                                <button type="button" class="btn btn-sm btn-primary invoice-add-btn"
+                                        ng-click="AddInvoice()" ng-disabled="InvoiceItem.baseamount==0 && InvoiceItem.totalamount==0">
+                                    <i class="fa fa-plus-circle"></i> Add Invoice
+                                </button>
+                            </div>
+
+                            <div class="invoice-tds-row" ng-show="InvoiceItem.hastds">
+                                <span style="font-size:11.5px; font-weight:600; color:#334155;">TDS Value</span>
+                                <select class="form-control input-sm" select2="TDS Ledger"
+                                        ng-model="InvoiceItem.tdsledgerid"
+                                        options="item.id as item.displayname for item in TDSLedgers track by item.id"></select>
+                                <div class="input-group input-group-sm" style="max-width: 110px;">
+                                    <input type="number" step="0.01" class="form-control input-sm" placeholder="%"
+                                           ng-model="InvoiceItem.tdspercentage" ng-change="ComputeTDS()">
+                                    <span class="input-group-addon">%</span>
+                                </div>
+                                <input type="number" step="0.01" class="form-control input-sm" style="max-width: 130px;"
+                                       placeholder="TDS Amt" ng-model="InvoiceItem.tdsamount">
+                            </div>
+                        </div>
+
+                        <!-- INVOICE HISTORY TABLE -->
+                        <div class="invoice-history-card">
+                            <div class="invoice-history-wrap">
+                                <table class="invoice-grid-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Company</th>
+                                            <th>Invoice No</th>
+                                            <th>Date</th>
+                                            <th>Bundles/Piece</th>
+                                            <th class="text-right">Base</th>
+                                            <th class="text-right">Tax</th>
+                                            <th class="text-right">Expense %/₹</th>
+                                            <th class="text-right">Total</th>
+                                            <th style="width: 105px; text-align: center;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr ng-repeat="item in Invoice.Items">
+                                            <td>{{SearchRef(item.suppliercompanyid,SupplierCompany)}}</td>
+                                            <td>{{item.invoiceno}}</td>
+                                            <td>{{item.invoicedate | date:'dd-MM-yyyy'}}</td>
+                                            <td>{{item.noofbundle}} / {{item.noofpieces}}</td>
+                                            <td class="text-right">{{item.baseamount}}</td>
+                                            <td class="text-right">{{item.taxamount}}</td>
+                                            <td class="text-right">{{item.expensepercentage}}% / {{item.expenseperpiece}}₹</td>
+                                            <td class="text-right" style="font-weight:600;">{{item.totalamount}}</td>
+                                            <td style="text-align: center;">
+                                                <button type="button" class="btn btn-info btn-xs" ng-click="ManageInvoiceTypeItem('EditInvoice',item)">Edit</button>
+                                                <button type="button" class="btn btn-danger btn-xs" ng-click="ManageInvoiceTypeItem('DeleteInvoice',item)" style="margin-left:3px;">Delete</button>
+                                            </td>
+                                        </tr>
+                                        <tr ng-if="!Invoice.Items || Invoice.Items.length == 0">
+                                            <td colspan="9" class="courier-subtable-empty">No invoice entries queued in history. Click <b>Add Invoice</b> after adding items.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT SIDEBAR: Invoice Totals + PO Details -->
+                    <div class="invoice-right-col">
+                        <div class="invoice-panel-card">
+                            <div class="invoice-panel-title">Invoice Totals</div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">Base Amount</label>
+                                <input type="number" class="form-control input-sm text-right" ng-readonly="true"
+                                       focusid="baeamount" focusonenter="rounding"
+                                       ng-model="InvoiceItem.baseamount" ng-change="CalculateTotal()">
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">Discount</label>
+                                <input type="number" class="form-control input-sm text-right"
+                                       focusid="discount" focusonenter="baseamount" ng-readonly="true"
+                                       ng-model="InvoiceItem.discount" ng-change="CalculateTotal()">
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">Pcs Discount</label>
+                                <div class="invoice-pcs-disc-pair">
+                                    <input type="number" step="0.01" class="form-control input-sm text-right"
+                                           focusid="discount" focusonenter="baseamount" placeholder="Rate"
+                                           ng-model="InvoiceItem.plessvalue" ng-change="CalculatePless()">
+                                    <input type="number" class="form-control input-sm text-right"
+                                           ng-readonly="true" ng-model="InvoiceItem.plessdiscount">
+                                </div>
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">Tax Charges</label>
+                                <input type="number" class="form-control input-sm text-right" ng-readonly="true"
+                                       ng-model="InvoiceItem.taxamount">
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">Gross Amount</label>
+                                <input type="number" class="form-control input-sm text-right" ng-readonly="true"
+                                       ng-model="InvoiceItem.grossamount">
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">Rounding</label>
+                                <input type="number" step="0.01" class="form-control input-sm text-right"
+                                       focusid="rounding" ng-change="CalculateTotal(false)"
+                                       ng-model="InvoiceItem.otheramount">
+                            </div>
+                            <div class="invoice-total-row invoice-net-row">
+                                <label class="control-label">Net Amount</label>
+                                <input type="number" class="form-control input-sm text-right" ng-readonly="true"
+                                       ng-model="InvoiceItem.totalamount">
+                            </div>
+                        </div>
+
+                        <div class="invoice-panel-card">
+                            <div class="invoice-panel-title">PO Reference</div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">PO Season</label>
+                                <select class="form-control input-sm" select2="PO Season"
+                                        ng-model="InvoiceItem.poseasonid"
+                                        options="item.id as item.name for item in Seasons track by item.id"
+                                        focusid="poseasonid" focusonenter="potypeid"></select>
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">PO Type</label>
+                                <select class="form-control input-sm" select2="PO Type"
+                                        ng-model="InvoiceItem.ptype"
+                                        options="item.id as item.name for item in POType track by item.id"
+                                        focusid="potypeid" focusonenter="poid"></select>
+                            </div>
+                            <div class="invoice-total-row">
+                                <label class="control-label">PO No</label>
+                                <select class="form-control input-sm" select2="PO No"
+                                        ng-model="InvoiceItem.purchaseorderid"
+                                        options="item.id as item.name for item in POList track by item.id"
+                                        ng-change="SetPONo()" focusid="poid" focusonenter="receivinglocationid"></select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- BOTTOM BAR: Inverse Calculation + Clear / Save / Save & Next -->
+                <div class="invoice-bottom-bar">
+                    <div class="invoice-inverse-wrap" ng-hide="ErrorMessage.length>0">
+                        <span class="invoice-inverse-label">Inverse Calculation</span>
+                        <select class="form-control input-sm" select2="Tax"
+                                ng-options="item.code as item.name for item in purchaseTax track by item.code"
+                                ng-model="taxid" ng-change="Compute('taxChanged')"></select>
+                        <input type="number" step="0.01" class="form-control input-sm"
+                               ng-change="Compute('directamount')" placeholder="tax value"
+                               ng-model="taxValue" focusonenter="ddiscountpercentage" focusid="dtaxValue">
+                        <input type="number" step="0.01" class="form-control input-sm" placeholder="bill value"
+                               ng-model="billValue" ng-readonly="true">
+                        <input type="number" step="0.01" class="form-control input-sm" placeholder="discount %"
+                               ng-change="Compute('directdiscount')" ng-model="discountpercentage"
+                               focusonenter="dAdddirect" focusid="ddiscountpercentage">
+                        <input type="number" step="0.01" class="form-control input-sm" placeholder="discount"
+                               ng-model="discountvalue" ng-readonly="true">
+                        <button type="button" class="btn btn-sm btn-warning btn-flat"
+                                focusid="dAdddirect" ng-click="AddDirect(taxid,taxValue,billValue,discountpercentage,discountvalue)">
+                            Add
+                        </button>
+                    </div>
+
+                    <div class="text-green" ng-show="ErrorMessage.length>0" ng-class="ErrorStyle" style="font-size:12px; font-weight:600;">
+                        {{ErrorMessage}}
+                    </div>
+
+                    <div class="invoice-bottom-actions">
+                        <button type="button" class="btn btn-sm btn-warning btn-flat" ng-click="Clear()">Clear</button>
+                        <button type="button" class="btn btn-sm btn-success btn-flat" ng-disabled="SaveRequest" ng-click="Save(false)">Save</button>
+                        <button type="button" class="btn btn-sm btn-primary btn-flat" ng-disabled="SaveRequest"
+                                ng-show="Invoice.modeofdelivery != 1 || Invoice.status>201" ng-click="Save(true)">Save &amp; Next</button>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Search View -->
+        <div class="box box-primary" ng-show="ShowSearch">
+            <div class="box-body" style="padding: 10px 12px;">
+                <div class="col-md-3">
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">LR Entry No</label>
+                        <input type="text" class="form-control input-sm" onkeyenter="Search()" ng-model="SearchCondition.lrentryno" focusid="first" />
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Entry No</label>
+                        <input type="text" class="form-control input-sm" onkeyenter="Search()" ng-model="SearchCondition.invoiceentryno" />
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">LR No</label>
+                        <input type="text" class="form-control input-sm" ng-model="SearchCondition.lrno" onkeyenter="Search()" />
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Supplier</label>
+                        <select class="form-control input-sm" select2="" ng-model="SearchCondition.supplierid"
+                                options="item.id as item.name for item in Suppliers track by item.id"></select>
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Invoice No</label>
+                        <input type="text" class="form-control input-sm" ng-model="SearchCondition.invoiceno" onkeyenter="Search()" />
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Invoice Date</label>
+                        <input type="text" daterange="SearchCondition.fromdate,SearchCondition.todate" class="input-sm form-control">
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Entry Date</label>
+                        <input type="text" daterange="SearchCondition.entryfromdate,SearchCondition.entrytodate" class="input-sm form-control">
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Barcoded Date</label>
+                        <input type="text" daterange="SearchCondition.barcodedfromdate,SearchCondition.barcodedtodate" class="input-sm form-control">
+                    </div>
+                    <div class="invoice-field" style="margin-bottom:6px;">
+                        <label class="control-label">Direct Settlement</label>
+                        <select class="form-control input-sm" select2="" ng-model="SearchCondition.paymentmode"
+                                options="item.id as item.name for item in PaymentModes track by item.id"></select>
+                    </div>
+                </div>
+                <div class="col-md-9 no-padding">
+                    <div class="col-md-12 no-padding" id="gridContainer"></div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script type="text/ng-template" id="CloneInvoice">
+    <div class="ngdialog-message">
+        <div class="md-col-12">
+            <label class="col-md-5 control-label">Invoice No</label>
+            <div class="input-group input-group-sm col-sm-7" style="padding-right:15px">
+                <input type="text" class="input-sm form-control" placeholder="Code"
+                       ng-model="invoiceno" focusid="code" focusonenter="name">
+                <span class="input-group-btn" style="width:10px">
+                    <button type="button" class="btn btn-info btn-sm btn-flat" ng-click="SearchInvoice()">
+                        <i class="glyphicon glyphicon-plus-sign"></i>
+                    </button>
+                </span>
+            </div>
+        </div>
+        <div class="md-col-12" style="height:400px">
+            <div class="col-md-12 no-padding" ng-show="HasInvoice">
+                <div class="col-md-4 no-padding">
+                    <label class="col-md-12">New Invoice No</label>
+                    <div class="col-md-12">
+                        <input type="text" class="input-sm form-control" placeholder="Invoice No" ng-model="Invoice.invoiceno" focusid="invoiceno">
+                    </div>
+                </div>
+                <div class="col-md-4 no-padding">
+                    <label class="col-md-12">New Invoice Date</label>
+                    <div class="col-md-12">
+                        <input type="text" class="input-sm form-control" placeholder="Invoice Date" datemodule="Invoice.invoicedate" ng-model="Invoice.invoicedate" focusid="invoicedate">
+                    </div>
+                </div>
+                <div class="col-md-4 no-padding">
+                    <label class="col-md-12">New Entry Date</label>
+                    <div class="col-md-12">
+                        <input type="text" class="input-sm form-control" placeholder="Entry Date" datemodule="Invoice.entrydate" ng-model="Invoice.entrydate" focusid="entrydate">
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-12 no-padding" ng-show="HasInvoice">
+                <div class="col-md-3">
+                    <label class="col-md-12 no-padding">Gross</label>
+                    <div class="col-md-12 no-padding">
+                        <input type="text" class="input-sm form-control" ng-model="Invoice.baseamount">
+                    </div>
+                </div>
+                <div class="col-md-6 no-padding">
+                    <div class="col-md-4 no-padding">
+                        <label class="col-md-12 no-padding">Discount</label>
+                        <div class="col-md-12 no-padding">
+                            <input type="text" class="input-sm form-control" ng-model="Invoice.discount">
+                        </div>
+                    </div>
+                    <div class="col-md-4 no-padding">
+                        <label class="col-md-12 no-padding">Other</label>
+                        <div class="col-md-12 no-padding">
+                            <input type="text" class="input-sm form-control" ng-model="Invoice.otheramount">
+                        </div>
+                    </div>
+                    <div class="col-md-4 no-padding">
+                        <label class="col-md-12 no-padding">Tax</label>
+                        <div class="col-md-12 no-padding">
+                            <input type="text" class="input-sm form-control" ng-model="Invoice.taxamount">
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="col-md-12 no-padding">Total</label>
+                    <div class="col-md-12 no-padding">
+                        <input type="text" class="input-sm form-control" ng-model="Invoice.totalamount">
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-12" style="margin-top:10px" id="grdinvoicedetail"></div>
+        </div>
+    </div>
+    <div class="ngdialog-buttons">
+        <div class="col-md-12" style="padding-left:0px">
+            <div class="col-md-6 no-padding" ng-show="HasInvoice">
+                <label class="col-md-5 control-label">Invoice Date/No</label>
+                <div class="input-group input-group-sm col-sm-7 no-padding">
+                    <div class="col-md-7 no-padding">
+                        <input type="text" class="input-sm form-control" ng-disabled="true" datemodule="oldinvoicedate" ng-model="oldinvoicedate">
+                    </div>
+                    <div class="col-md-5 no-padding">
+                        <input type="text" class="input-sm form-control" ng-disabled="true" ng-model="oldinvoiceno">
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Clone()">Clone</button>
+            <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+        </div>
+    </div>
+</script>
