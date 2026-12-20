@@ -94,6 +94,72 @@ export const BASE_ANALYSER_OPTIONS: AnalyserOptionItem[] = [
   { id: 7, name: "TYPE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
 ];
 
+// Exact 62 Sales Analyser categories in original Quanto order
+export const SALES_ANALYSER_OPTIONS: AnalyserOptionItem[] = [
+  { id: 40, name: "AGENT", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 33, name: "BARCODE", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 117, name: "BARCODE GROUP", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 203, name: "BILL DATE", type: 3, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 204, name: "BILL NO", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 205, name: "BILL TYPE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 1, name: "BRAND", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 6, name: "COLOUR", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 49, name: "COMPANY", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 206, name: "COUNTER", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 11, name: "DESIGN", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 14, name: "DISCOUNT RATE", type: 4, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 19, name: "DISCOUNT RATE RANGE", type: 0, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 99, name: "FIT", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 207, name: "FLOOR", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 103, name: "GLN NO", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 34, name: "HSN CODE", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 23, name: "INVOICE DATE", type: 3, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 22, name: "INVOICE NO", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 105, name: "ITEM", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 110, name: "JOB WORKER", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 21, name: "LRENTRY NO", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 38, name: "MARGIN RANGE", type: 0, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 4, name: "MATERIAL", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 3, name: "PATTERN", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 114, name: "PRICE TAG", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 0, name: "PRODUCT", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 98, name: "PRODUCT CODE", type: 1, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 50, name: "PRODUCT GROUP", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 84, name: "PURCHASE DATE", type: 3, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 26, name: "PURCHASE MONTH", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 13, name: "PURCHASE RATE", type: 4, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 18, name: "PURCHASE RATE RANGE", type: 0, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 25, name: "PURCHASE YEAR", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 39, name: "RETAIL MARGIN RANGE", type: 0, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 208, name: "RETURN REASON", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 209, name: "SALE AREA", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 72, name: "SALE LOCATION", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 210, name: "SALE MONTH", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 211, name: "SALE MONTH DAY", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 212, name: "SALE PRICE", type: 4, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 12, name: "SALE RATE", type: 4, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 16, name: "SALE RATE RANGE", type: 0, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 213, name: "SALE REASON", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 214, name: "SALE WEEK DAY", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 215, name: "SALE YEAR", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 216, name: "SALES MAN", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 35, name: "SALES TAX", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 217, name: "SEASON", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 8, name: "SECTION", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 218, name: "SELLING MODE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 2, name: "SIZE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 100, name: "SLEEVE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 219, name: "SOLD RATE RANGE", type: 0, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 94, name: "SOURCE SUPPLIER", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 17, name: "STOCK AGE RANGE", type: 0, role: 2, style: { ...STYLE_UNSELECTED } },
+  { id: 10, name: "STOCK LOCATION", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 5, name: "STYLE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 30, name: "SUPPLIER", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 32, name: "SUPPLIER CITY", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 102, name: "TAX PERCENTAGE", type: 4, role: 0, style: { ...STYLE_UNSELECTED } },
+  { id: 7, name: "TYPE", type: 2, role: 0, style: { ...STYLE_UNSELECTED } },
+];
+
 export const ANALYSER_ENDPOINT_MAP: Record<string, { action: string; directType: string; exportTitle: string }> = {
   StockAnalyserController: { action: "StockAnalyser", directType: "STOCKANALYSER", exportTitle: "Stock" },
   PurchaseAnalyserController: { action: "PurchaseAnalyser", directType: "PURCHASEANALYSER", exportTitle: "Purchase Analyser" },
@@ -160,8 +226,18 @@ export function getAnalyticalControllerInitState(controllerName: string, scope: 
   const todayIso = new Date().toISOString().slice(0, 10);
 
   if (ANALYSER_NINE_CONTROLLERS.has(controllerName)) {
+    const baseOpts =
+      controllerName === "SalesAnalyserController"
+        ? SALES_ANALYSER_OPTIONS
+        : controllerName === "StockAnalyserController"
+          ? (() => {
+              const seen = new Set<number>(BASE_ANALYSER_OPTIONS.map((o) => o.id));
+              const extra = SALES_ANALYSER_OPTIONS.filter((o) => !seen.has(o.id));
+              return [...BASE_ANALYSER_OPTIONS, ...extra].sort((a, b) => a.name.localeCompare(b.name));
+            })()
+          : BASE_ANALYSER_OPTIONS;
     return {
-      Options: BASE_ANALYSER_OPTIONS.map((o) => ({ ...o, style: { ...STYLE_UNSELECTED } })),
+      Options: baseOpts.map((o) => ({ ...o, style: { ...STYLE_UNSELECTED } })),
       PrimarySelected: null,
       SecondarySelected: [],
       SecondaryName: [],
@@ -872,10 +948,18 @@ function buildAnalyserFilterList(
     if (prim.type === 3) cond.dateList = ids;
     else if (prim.type === 2) cond.longList = ids;
     else cond.stringList = ids;
-    existing.push(cond);
+    const dupIdx = existing.findIndex((c: any) => Number(c.option) === Number(prim.id));
+    if (dupIdx >= 0) {
+      existing[dupIdx] = cond;
+    } else {
+      existing.push(cond);
+    }
   }
   return { conds: existing, names, ids };
 }
+
+// Track latest in-flight request sequence per controller to prevent stale responses overwriting newer selections
+const _analyserReqSeq: Record<string, number> = {};
 
 export async function dispatchAnalyticalAction(
   controllerName: string,
@@ -898,6 +982,8 @@ export async function dispatchAnalyticalAction(
       const stateToSend = overrideCur || cur;
       const prim = stateToSend.PrimarySelected;
       if (!prim) return;
+      const seqId = (_analyserReqSeq[controllerName] || 0) + 1;
+      _analyserReqSeq[controllerName] = seqId;
       setGridLoading(true);
       try {
         const condPayload = {
@@ -909,6 +995,7 @@ export async function dispatchAnalyticalAction(
           isreport: false,
         };
         const res: any = await apiClient.quantoService("AnalyserService", meta.action, { item: condPayload });
+        if (_analyserReqSeq[controllerName] !== seqId) return;
         const rows = Array.isArray(res) ? res : [];
         if (rows.length === 0) notify("No Results Found.", "info");
         setScope((prev) => ({
@@ -919,9 +1006,12 @@ export async function dispatchAnalyticalAction(
           filter_value_value: "",
         }));
       } catch (e: any) {
+        if (_analyserReqSeq[controllerName] !== seqId) return;
         notify(e?.message || "Analyser query failed", "error");
       } finally {
-        setGridLoading(false);
+        if (_analyserReqSeq[controllerName] === seqId) {
+          setGridLoading(false);
+        }
       }
     };
 
@@ -1072,6 +1162,30 @@ export async function dispatchAnalyticalAction(
         ...getAnalyticalControllerInitState(controllerName, prev),
         ReportList: prev.ReportList || [],
       }));
+      return true;
+    }
+
+    if (shortFn === "StepBack") {
+      const sec = Array.isArray(cur.SecondaryCondtions) ? [...cur.SecondaryCondtions] : [];
+      if (sec.length === 0) {
+        return dispatchAnalyticalAction(controllerName, "Back", [], localVars, cur, setScope, notify, setGridLoading, getSelectedRows, setActiveDialogId, navigate);
+      }
+      const popped = sec.pop();
+      const prim = popped?.primary || (cur.Options || []).find((o: any) => o.id === popped?.option) || cur.PrimarySelected;
+      const updatedOptions = (cur.Options || []).map((o: any) => ({
+        ...o,
+        style: prim && o.id === prim.id ? { ...STYLE_SELECTED } : { ...STYLE_UNSELECTED },
+      }));
+      const nextState = {
+        ...cur,
+        Options: updatedOptions,
+        PrimarySelected: prim,
+        SecondaryCondtions: sec,
+        Range: popped?.range || null,
+        SearchCondition: { ...(cur.SearchCondition || {}), ShowAnalyis: true, ShowReport: false, ShowGroup: false },
+      };
+      setScope((prev) => ({ ...prev, ...nextState }));
+      await runSearch(nextState);
       return true;
     }
 

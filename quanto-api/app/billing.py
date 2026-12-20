@@ -17,13 +17,13 @@ from .schemas import CreditNoteCreate, InvoiceCreate, PaymentCreate
 
 
 def _next_bill_no(db: Session) -> str:
-    count = db.query(func.count(Invoice.id)).scalar() or 0
-    return f"SVS/C1/2627-{1941 + count}"
+    last_id = db.query(func.max(Invoice.id)).scalar() or 0
+    return f"SVS/C1/2627-{1941 + int(last_id)}"
 
 
 def _next_note_no(db: Session) -> str:
-    count = db.query(func.count(CreditNote.id)).scalar() or 0
-    return f"CN/2627-{101 + count}"
+    last_id = db.query(func.max(CreditNote.id)).scalar() or 0
+    return f"CN/2627-{101 + int(last_id)}"
 
 
 def build_invoice(db: Session, payload: InvoiceCreate, actor: str = "system") -> Invoice:
@@ -52,7 +52,7 @@ def build_invoice(db: Session, payload: InvoiceCreate, actor: str = "system") ->
         product = db.get(Product, pid)
         if not product:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Product id {pid} not found")
-        if product.stock_qty < qty:
+        if not payload.allow_negative_stock and product.stock_qty < qty:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Insufficient stock for '{product.name}': available {product.stock_qty}, requested {qty}",
@@ -70,7 +70,9 @@ def build_invoice(db: Session, payload: InvoiceCreate, actor: str = "system") ->
 
     for line in payload.items:
         product = products_by_id[line.product_id]
-        line_base = round(product.selling_price * line.quantity, 2)
+        unit_price = round(float(line.unit_price), 2) if line.unit_price is not None else float(product.selling_price)
+        line_barcode = str(line.barcode or "").strip() or product.barcode
+        line_base = round(unit_price * line.quantity, 2)
         gst_total = round(line_base * product.gst_rate / 100.0, 2)
         cgst = round(gst_total / 2.0, 2)
         sgst = round(gst_total - cgst, 2)
@@ -85,10 +87,10 @@ def build_invoice(db: Session, payload: InvoiceCreate, actor: str = "system") ->
             InvoiceItem(
                 product_id=product.id,
                 product_name=product.name,
-                barcode=product.barcode,
+                barcode=line_barcode,
                 category=product.category,
                 quantity=line.quantity,
-                unit_price=product.selling_price,
+                unit_price=unit_price,
                 gst_rate=product.gst_rate,
                 gst_amount=gst_total,
                 cgst_amount=cgst,
@@ -97,7 +99,7 @@ def build_invoice(db: Session, payload: InvoiceCreate, actor: str = "system") ->
             )
         )
 
-        # Deduct stock and pair with StockMovement row in the same transaction
+        # Deduct stock (permits negative stock when allow_negative_stock=True)
         product.stock_qty -= line.quantity
         db.add(
             StockMovement(
@@ -109,7 +111,7 @@ def build_invoice(db: Session, payload: InvoiceCreate, actor: str = "system") ->
         )
 
     # Step 4: Sum to invoice totals & apply discount
-    discount = round(min(payload.discount, subtotal), 2)
+    discount = round(max(0.0, min(payload.discount, subtotal)), 2)
     grand_total = round(max(0.0, subtotal + total_gst - discount), 2)
 
     if payload.amount_paid is None:

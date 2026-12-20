@@ -15,6 +15,7 @@
             <li ng-show="Navigation.print" style="cursor:pointer" ng-click=""><a><i class="fa fa-print"></i>Print</a></li>
             <li style="cursor:pointer" ng-show="selectedcount>1" ng-click="MergeSelected()"><a><i class="fa fa-trash">({{selectedcount}}) Merge Selected</i></a></li>
             <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="Export()"><a><i class="fa fa-download"></i>Export</a></li>
+            <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="ShowImportDialog()"><a><i class="fa fa-upload"></i>Import</a></li>
             <li ng-show="Navigation.searchentity" style="cursor:pointer" ng-click="Search()"><a><i class="fa fas fa-search-plus"></i>Search</a></li>
             <li ng-show="Navigation.searchentity && selectedcount>0" style="cursor:pointer" ng-click="ChangeTax()"><a><i class="fa fas fa-search-plus"></i>Change Tax</a></li>
             <li ng-show="Navigation.searchentity && selectedcount>0" style="cursor:pointer" ng-click="ChangeProductGroup()"><a><i class="fa fas fa-search-plus"></i>Change Group</a></li>
@@ -692,5 +693,74 @@
     <div class="ngdialog-buttons">
         <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="Selected()">Save</button>
         <button type="button" class="ngdialog-button ngdialog-button-primary" ng-click="closeThisDialog()">Close</button>
+    </div>
+</script>
+
+<script type="text/ng-template" id="ImportProducts">
+    <h4 style="margin-top:0;color:#3c8dbc;">
+        <i class="fa fa-upload"></i> Import Products from Excel
+    </h4>
+    <div class="ngdialog-message">
+        <div class="row" style="margin-bottom:10px;">
+            <div class="col-md-8">
+                <input type="file" accept=".xlsx,.xls,.csv" id="productImportFile" />
+                <small class="text-muted">Header row is auto-detected (supports .xlsx and .csv).</small>
+            </div>
+            <div class="col-md-4 text-right" ng-show="ImportRows.length">
+                <label style="font-weight:normal;margin-right:8px;">
+                    <input type="checkbox" ng-model="SelectAll" ng-change="ToggleSelectAll()" /> Select all
+                </label>
+                <span class="label label-default">{{SelectedCount()}} / {{ImportRows.length}}</span>
+            </div>
+        </div>
+
+        <div class="alert alert-warning" ng-show="ImportError" style="padding:6px 10px;">{{ImportError}}</div>
+        <div class="alert alert-info" ng-show="ImportInfo" style="padding:6px 10px;">{{ImportInfo}}</div>
+
+        <div style="max-height:420px;overflow:auto;" ng-show="ImportRows.length">
+            <table class="table table-bordered table-striped table-condensed" style="margin-bottom:0;">
+                <thead>
+                    <tr>
+                        <th style="width:36px;"></th>
+                        <th style="width:50px;">#</th>
+                        <th>Code</th>
+                        <th>Name</th>
+                        <th>Group</th>
+                        <th>Brand</th>
+                        <th>HSN</th>
+                        <th>Tax %</th>
+                        <th style="width:160px;">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr ng-repeat="row in ImportRows" ng-class="{'success': row._status==='ok', 'danger': row._status==='error'}">
+                        <td><input type="checkbox" ng-model="row._selected" ng-disabled="Importing" /></td>
+                        <td>{{row._excelRow}}</td>
+                        <td>{{row.code}}</td>
+                        <td>{{row.name}}</td>
+                        <td>{{row.category}}</td>
+                        <td>{{row.brand}}</td>
+                        <td>{{row.hsn_code}}</td>
+                        <td>{{row.gst_rate}}</td>
+                        <td>
+                            <span ng-show="!row._status" class="text-muted">-</span>
+                            <span ng-show="row._status==='ok'" class="text-success">Saved</span>
+                            <span ng-show="row._status==='error'" class="text-danger" title="{{row._message}}">Failed: {{row._message}}</span>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="ngdialog-buttons" style="margin-top:12px;">
+        <button type="button" class="ngdialog-button ngdialog-button-primary"
+                ng-click="ImportSelected()" ng-disabled="Importing || SelectedCount()===0">
+            <i class="fa fa-cloud-upload"></i>
+            {{Importing ? 'Importing...' : ('Import Selected (' + SelectedCount() + ')')}}
+        </button>
+        <button type="button" class="ngdialog-button" ng-click="ExportImportErrors()" ng-show="ImportErrorRows.length">
+            <i class="fa fa-download"></i> Download Error Report
+        </button>
+        <button type="button" class="ngdialog-button" ng-click="closeThisDialog()" ng-disabled="Importing">Close</button>
     </div>
 </script>

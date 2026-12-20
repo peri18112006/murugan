@@ -21,6 +21,144 @@ export const STORE_CONTROLLER_NAMES = new Set<string>([
   "DailyPriceController",
 ]);
 
+export function resolveStockAuditGridCols() {
+  return [
+    { kind: "col", field: "barcode", header: "Barcode", width: 105, format: "" },
+    { kind: "col", field: "uan", header: "UAN", width: 90, format: "" },
+    { kind: "col", field: "productname", header: "Product", width: 160, format: "" },
+    { kind: "col", field: "sectionname", header: "Section", width: 100, format: "" },
+    { kind: "col", field: "brandname", header: "Brand", width: 100, format: "" },
+    { kind: "col", field: "size", header: "Size", width: 65, format: "" },
+    { kind: "col", field: "designid", header: "Design", width: 105, format: "" },
+    { kind: "col", field: "nos", header: "Count", width: 65, format: "N0" },
+    { kind: "col", field: "qty", header: "Qty", width: 70, format: "N0" },
+    { kind: "col", field: "addless", header: "Add/Less", width: 85, format: "" },
+    { kind: "col", field: "stock", header: "Stock", width: 75, format: "N0" },
+    { kind: "col", field: "taxable", header: "Taxable", width: 90, format: "N0" },
+    { kind: "col", field: "buyingprice", header: "Cost Price", width: 90, format: "N0" },
+    { kind: "col", field: "price", header: "Price", width: 85, format: "N0" },
+    { kind: "col", field: "discount", header: "Discount", width: 80, format: "N0" },
+    { kind: "col", field: "sellingprice", header: "Sale Price", width: 90, format: "N0" },
+    { kind: "col", field: "audit_status", header: "Status", width: 110, format: "" },
+  ];
+}
+
+export function resolveSplitBarcodeGridCols() {
+  return [
+    { kind: "col", field: "barcode", header: "Split Barcode", width: 125, format: "" },
+    { kind: "col", field: "parentbarcode", header: "Original Barcode", width: 125, format: "" },
+    { kind: "col", field: "productname", header: "Product", width: 175, format: "" },
+    { kind: "col", field: "qty", header: "Qty", width: 65, format: "N0" },
+    { kind: "col", field: "margin", header: "MARGIN (%)", width: 95, format: "" },
+    { kind: "col", field: "original_qty_after", header: "Orig. Rem. Qty", width: 95, format: "N0" },
+    { kind: "col", field: "sellingprice", header: "Price", width: 80, format: "N0" },
+    { kind: "col", field: "salediscount", header: "Discount", width: 75, format: "N0" },
+    { kind: "col", field: "mrp", header: "MRP", width: 80, format: "N0" },
+    { kind: "col", field: "designid", header: "Design", width: 90, format: "" },
+    { kind: "col", field: "size", header: "Size", width: 65, format: "" },
+    { kind: "col", field: "noofpieces", header: "NO. OF PIECES", width: 105, format: "" },
+    { kind: "col", field: "createdon", header: "Date", width: 90, format: "" },
+    { kind: "col", field: "printselected", header: "CHECKBOX", width: 85, format: "checkbox" },
+  ];
+}
+
+function renderBarcodeBarsSvg(code: string): string {
+  const clean = String(code || "").trim() || "0";
+  let x = 6;
+  const rects: string[] = [];
+  const pattern = (n: number) => {
+    const bits = [(n & 1) ? 2 : 1, (n & 2) ? 2 : 1, (n & 4) ? 2 : 1, (n & 8) ? 2 : 1];
+    return bits;
+  };
+  // Start guard
+  rects.push(`<rect x="${x}" y="0" width="2" height="44" fill="#000"/>`); x += 4;
+  rects.push(`<rect x="${x}" y="0" width="1" height="44" fill="#000"/>`); x += 3;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean.charCodeAt(i);
+    const p = pattern(ch % 16);
+    for (let j = 0; j < p.length; j++) {
+      const w = p[j];
+      if (j % 2 === 0) {
+        rects.push(`<rect x="${x}" y="0" width="${w}" height="40" fill="#000"/>`);
+      }
+      x += w + 1;
+    }
+    const p2 = pattern((ch >> 4) % 16);
+    for (let j = 0; j < p2.length; j++) {
+      const w = p2[j];
+      if (j % 2 === 0) {
+        rects.push(`<rect x="${x}" y="0" width="${w}" height="40" fill="#000"/>`);
+      }
+      x += w + 1;
+    }
+  }
+  // End guard
+  rects.push(`<rect x="${x}" y="0" width="1" height="44" fill="#000"/>`); x += 3;
+  rects.push(`<rect x="${x}" y="0" width="2" height="44" fill="#000"/>`); x += 8;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${x}" height="44" viewBox="0 0 ${x} 44">${rects.join("")}</svg>`;
+}
+
+function escapeHtmlBasic(val: any): string {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function openSplitBarcodePrintWindow(rows: any[]): boolean {
+  const valid = (rows || []).filter((r) => r && String(r.barcode || "").trim());
+  if (valid.length === 0) return false;
+  const win = window.open("", "_blank", "width=820,height=640");
+  if (!win) return false;
+  const labelsHtml = valid
+    .map((r) => {
+      const bc = String(r.barcode || "").trim();
+      const prod = escapeHtmlBasic(r.productname || "");
+      const mrpNum = Number(r.mrp ?? r.sellingprice ?? r.price ?? 0);
+      const mrp = mrpNum % 1 === 0 ? mrpNum.toFixed(0) : mrpNum.toFixed(2);
+      const pieces = r.noofpieces ?? r.split_qty ?? r.qty ?? 1;
+      const marginStr =
+        r.margin !== undefined && r.margin !== null && String(r.margin).trim() !== ""
+          ? ` | Margin: ${escapeHtmlBasic(r.margin)}%`
+          : "";
+      return `
+        <div class="lbl">
+          <div class="lbl-prod">${prod}</div>
+          <div class="lbl-bars">${renderBarcodeBarsSvg(bc)}</div>
+          <div class="lbl-code">${escapeHtmlBasic(bc)}</div>
+          <div class="lbl-meta">Pieces: ${escapeHtmlBasic(pieces)}${marginStr} | MRP: ₹${mrp}</div>
+        </div>`;
+    })
+    .join("");
+  win.document.write(`<!doctype html>
+<html>
+<head>
+  <title>Print Split Barcodes (${valid.length})</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 12px; color: #111; }
+    .toolbar { margin-bottom: 12px; display: flex; gap: 8px; align-items: center; }
+    .grid { display: flex; flex-wrap: wrap; gap: 10px; }
+    .lbl { width: 220px; border: 1px solid #333; padding: 8px 10px; text-align: center; page-break-inside: avoid; border-radius: 3px; }
+    .lbl-prod { font-size: 11px; font-weight: bold; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lbl-bars { display: flex; justify-content: center; margin: 4px 0; }
+    .lbl-code { font-size: 14px; font-weight: 700; letter-spacing: 1px; margin-top: 2px; }
+    .lbl-meta { font-size: 10px; color: #333; margin-top: 3px; }
+    @media print { .toolbar { display: none; } body { margin: 4px; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button onclick="window.print()" style="padding:6px 14px;font-weight:bold;cursor:pointer;">Print (${valid.length} Label${valid.length > 1 ? "s" : ""})</button>
+    <button onclick="window.close()" style="padding:6px 12px;cursor:pointer;">Close</button>
+  </div>
+  <div class="grid">${labelsHtml}</div>
+</body>
+</html>`);
+  win.document.close();
+  return true;
+}
+
 export function resolvePackBarcodeHistoryCols() {
   return [
     { kind: "AddSimpleColumn", field: "locationname", header: "Location", width: 110, format: "" },
@@ -278,10 +416,18 @@ export function getStoreControllerInitState(controllerName: string, scope: Recor
       };
     case "SplitBarcodeController":
       return {
+        SearchModes: [
+          { id: "1", name: "WH Stock" },
+          { id: "2", name: "Retail Stock" },
+        ],
+        Company: Array.isArray(scope.Company) && scope.Company.length > 0 ? scope.Company : (scope.Companies || []),
+        Location: Array.isArray(scope.Location) && scope.Location.length > 0 ? scope.Location : (scope.Locations || []),
+        ProductList: Array.isArray(scope.ProductList) && scope.ProductList.length > 0 ? scope.ProductList : (scope.Products || []),
         BarcodeList: [],
         ItemList: [],
-        SplitItem: { barcode: "", productname: "", qty: 1, splitqty: 1, price: 0 },
-        SearchCondition: { companyid: 1, locationid: 1, barcode: "", option: 1 },
+        SplitRows: [],
+        SplitItem: { barcode: "", productname: "", qty: 1, splitqty: 1, splitpiece: 1, price: 0 },
+        SearchCondition: { mode: "2", companyid: 1, locationid: 1, barcode: "", option: 1 },
         SearchResult: [],
         ShowSearch: false,
       };
@@ -710,8 +856,57 @@ export async function dispatchStoreAction(
   cur: Record<string, any>,
   setScope: (updater: (prev: Record<string, any>) => Record<string, any>) => void,
   notify: (msg: string, type?: "success" | "info" | "error") => void,
-  setGridLoading: (b: boolean) => void
+  setGridLoading: (b: boolean) => void,
+  selectedGridRows?: any[],
+  setActiveDialogId?: (id: string | null) => void
 ): Promise<boolean> {
+  // SplitBarcodeController Print actions must run before generic print stub
+  if (
+    controllerName === "SplitBarcodeController" &&
+    (shortFn === "PrintAllBarcode" || shortFn === "PrintBarcode" || shortFn === "PrintPriceChangeBarcode" || shortFn === "PrintLastBarcode")
+  ) {
+    const allGridRows: any[] = Array.isArray(cur.SplitRows)
+      ? cur.SplitRows
+      : Array.isArray(cur.SearchResult)
+        ? cur.SearchResult
+        : [];
+    const checkedByCol = allGridRows.filter((r: any) => Boolean(r?.printselected));
+    const selRows = checkedByCol.length > 0 ? checkedByCol : (Array.isArray(selectedGridRows) ? selectedGridRows : []);
+    const inlineItem = args[0] && typeof args[0] === "object" ? args[0] : null;
+    let toPrint: any[] = [];
+    if (selRows.length > 0) {
+      toPrint = selRows;
+    } else if (shortFn === "PrintLastBarcode" && cur.LastSplitRows && cur.LastSplitRows.length > 0) {
+      toPrint = cur.LastSplitRows;
+    } else if (inlineItem && inlineItem.barcodes) {
+      const bcs = Array.isArray(inlineItem.barcodes)
+        ? inlineItem.barcodes
+        : String(inlineItem.barcodes).split(",").map((s) => s.trim()).filter(Boolean);
+      toPrint = bcs.map((bc: string) => allGridRows.find((r) => String(r.barcode) === bc) || { ...inlineItem, barcode: bc, qty: inlineItem.splitqty || 1 });
+    }
+    if (toPrint.length === 0) {
+      notify("Please select at least one barcode to print.", "error");
+      return true;
+    }
+    for (const r of toPrint) {
+      if (r.noofpieces !== undefined && r.noofpieces !== null && String(r.noofpieces).trim() !== "") {
+        const np = Number(r.noofpieces);
+        if (!Number.isFinite(np) || np <= 0) {
+          notify(`Invalid NO. OF PIECES for barcode ${r.barcode || ""}. Must be a positive number.`, "error");
+          return true;
+        }
+      }
+    }
+    const opened = openSplitBarcodePrintWindow(toPrint);
+    if (opened) {
+      const totalLabels = toPrint.reduce((s, r) => s + Math.max(1, Math.round(Number(r.noofpieces ?? 1) || 1)), 0);
+      notify(`Opened print view for ${toPrint.length} selected barcode(s) (${totalLabels} label(s)).`, "success");
+    } else {
+      notify("Pop-up blocked. Please allow pop-ups to print barcode labels.", "error");
+    }
+    return true;
+  }
+
   // Common Print & Export actions on Store pages
   if (shortFn === "Print" || shortFn === "PrintPDF" || shortFn === "PrintToken" || shortFn === "PrintBarcode" || shortFn === "PrintSwapBarcodes" || shortFn === "PrintAllBarcode" || shortFn === "PrintLastBarcode" || shortFn === "PrintPriceChangeBarcode" || shortFn === "PrintCoverLabel" || shortFn === "PrintUAN" || shortFn === "PrintPayment") {
     notify(`Prepared ${shortFn} preview`, "info");
@@ -1218,13 +1413,188 @@ export async function dispatchStoreAction(
   }
 
   // 6 & 8. SplitBarcodeController, LastBitBarcodeController
-  if (controllerName === "SplitBarcodeController" || controllerName === "LastBitBarcodeController") {
+  if (controllerName === "SplitBarcodeController") {
+    if (shortFn === "SearchByBarcode" || shortFn === "SearchStock" || shortFn === "Search" || shortFn === "SearchPackCode") {
+      const bc = String(cur.SearchCondition?.barcode || "").trim();
+      if (!bc) {
+        notify("Please enter a Barcode to search.", "error");
+        return true;
+      }
+      setGridLoading(true);
+      try {
+        const res: any = await apiClient.quantoService("WarehouseReportService", "SearchStock", {
+          Item: { ...(cur.SearchCondition || {}), barcode: bc },
+        });
+        const rows = Array.isArray(res) ? res : res ? [res] : [];
+        if (rows.length === 0) {
+          notify(`Barcode "${bc}" not found in database.`, "error");
+          return true;
+        }
+        const matched =
+          rows.find((r: any) => String(r.barcode || "").trim().toLowerCase() === bc.toLowerCase()) || rows[0];
+        const prepared = {
+          ...matched,
+          splitqty: 1,
+          splitpiece: 1,
+          barcodes: "",
+        };
+        setScope((prev) => ({
+          ...prev,
+          BarcodeList: rows,
+          ItemList: [prepared],
+          SplitItem: prepared,
+          // Keep existing SplitRows / SearchResult visible without clearing!
+        }));
+        notify(
+          `Loaded ${matched.barcode} (${matched.productname || "Product"}) — Available Qty: ${matched.available_qty ?? matched.rstock ?? matched.qty ?? 0}`,
+          "info"
+        );
+      } catch (e: any) {
+        notify(e?.message || "Barcode search failed", "error");
+      } finally {
+        setGridLoading(false);
+      }
+      return true;
+    }
+    if (shortFn === "SearchHistory") {
+      setGridLoading(true);
+      try {
+        const res: any = await apiClient.quantoService("SplitbarcodehistoryService", "Search", {
+          Item: cur.SearchCondition || {},
+        });
+        const hist = (Array.isArray(res) ? res : []).map((r: any) => ({
+          ...r,
+          orig_mrp: r.orig_mrp ?? r.mrp ?? r.sellingprice ?? r.price ?? 0,
+          noofpieces: r.split_qty ?? r.qty ?? 1,
+          margin: r.margin ?? "",
+        }));
+        setScope((prev) => ({
+          ...prev,
+          SearchResult: hist,
+          SplitRows: hist,
+          ShowSearch: true,
+        }));
+        notify(`Loaded ${hist.length} split barcode history record(s).`, "info");
+      } catch (e: any) {
+        notify(e?.message || "History search failed", "error");
+      } finally {
+        setGridLoading(false);
+      }
+      return true;
+    }
+    if (shortFn === "Save" || shortFn === "SaveAndPrint" || shortFn === "SMSave" || shortFn === "BulkSplitProduct") {
+      const items: any[] = Array.isArray(cur.ItemList) ? cur.ItemList : [];
+      const activeItem = items[0];
+      if (!activeItem || !String(activeItem.barcode || "").trim()) {
+        notify("Search and load an existing barcode first before splitting.", "error");
+        return true;
+      }
+      const splitQty = Number(activeItem.splitqty || 0);
+      const splitPiece = Math.round(Number(activeItem.splitpiece || 1));
+      const availQty = Number(activeItem.available_qty ?? activeItem.rstock ?? activeItem.wstock ?? activeItem.qty ?? 0);
+      if (!Number.isFinite(splitQty) || splitQty <= 0) {
+        notify("Split Qty must be greater than 0.", "error");
+        return true;
+      }
+      if (!Number.isFinite(splitPiece) || splitPiece < 1) {
+        notify("Pieces (number of new barcodes) must be at least 1.", "error");
+        return true;
+      }
+      const totalReq = splitQty * splitPiece;
+      if (totalReq > availQty + 1e-9) {
+        notify(
+          `Cannot split ${totalReq} pcs from ${activeItem.barcode}. Available quantity is ${availQty} pcs.`,
+          "error"
+        );
+        return true;
+      }
+      setGridLoading(true);
+      try {
+        const res: any = await apiClient.quantoService("LrinvoiceService", "ConvertItemList", {
+          Item: {
+            barcode: activeItem.barcode,
+            splitqty: splitQty,
+            splitpiece: splitPiece,
+            mode: cur.SearchCondition?.mode || "2",
+            locationid: cur.SearchCondition?.locationid || 1,
+            companyid: cur.SearchCondition?.companyid || 1,
+            nprice: activeItem.nprice,
+            ndiscount: activeItem.ndiscount,
+            nfprice: activeItem.nfprice,
+            items: [activeItem],
+          },
+        });
+        const newSplitRows: any[] = (Array.isArray(res?.split_rows) ? res.split_rows : []).map((r: any) => ({
+          ...r,
+          orig_mrp: r.orig_mrp ?? r.mrp ?? r.sellingprice ?? r.price ?? 0,
+          noofpieces: r.split_qty ?? r.qty ?? splitQty,
+          margin: r.margin ?? "",
+        }));
+        const newBcs: string[] = Array.isArray(res?.new_barcodes) ? res.new_barcodes : [];
+        const updatedOrig = res?.original_item
+          ? {
+              ...res.original_item,
+              splitqty: activeItem.splitqty,
+              splitpiece: activeItem.splitpiece,
+              barcodes: newBcs.join(", "),
+            }
+          : {
+              ...activeItem,
+              qty: Math.max(0, availQty - totalReq),
+              rstock: Math.max(0, availQty - totalReq),
+              wstock: Math.max(0, availQty - totalReq),
+              available_qty: Math.max(0, availQty - totalReq),
+              barcodes: newBcs.join(", "),
+            };
+
+        setScope((prev) => {
+          const prevRows: any[] = Array.isArray(prev.SplitRows)
+            ? [...prev.SplitRows]
+            : Array.isArray(prev.SearchResult)
+              ? [...prev.SearchResult]
+              : [];
+          const nextRows = [...prevRows, ...newSplitRows];
+          return {
+            ...prev,
+            ItemList: [updatedOrig],
+            SplitItem: updatedOrig,
+            SplitRows: nextRows,
+            SearchResult: nextRows,
+            LastSplitRows: newSplitRows,
+            LastPrintedBarcode: newBcs[newBcs.length - 1] || prev.LastPrintedBarcode,
+          };
+        });
+        notify(
+          `Split created: ${newBcs.join(", ")} (${totalReq} pcs). Remaining ${res?.parentbarcode || activeItem.barcode}: ${res?.original_qty_after ?? Math.max(0, availQty - totalReq)} pcs.`,
+          "success"
+        );
+        if (shortFn === "SaveAndPrint" || args[0] === true) {
+          openSplitBarcodePrintWindow(newSplitRows);
+        }
+      } catch (e: any) {
+        notify(e?.message || "Split barcode failed", "error");
+      } finally {
+        setGridLoading(false);
+      }
+      return true;
+    }
+    if (shortFn === "Clear") {
+      setScope((prev) => ({
+        ...prev,
+        BarcodeList: [],
+        ItemList: [],
+        SearchCondition: { ...(prev.SearchCondition || {}), barcode: "" },
+        // Preserve SplitRows/SearchResult so previous splits remain visible
+      }));
+      return true;
+    }
+  }
+
+  if (controllerName === "LastBitBarcodeController") {
     if (shortFn === "SearchByBarcode" || shortFn === "SearchStock" || shortFn === "Search" || shortFn === "SearchPackCode") {
       setGridLoading(true);
       try {
-        const ep = "SearchStock";
-        const svc = "WarehouseReportService";
-        const res: any = await apiClient.quantoService(svc, ep, { Item: cur.SearchCondition || {} });
+        const res: any = await apiClient.quantoService("WarehouseReportService", "SearchStock", { Item: cur.SearchCondition || {} });
         const rows = Array.isArray(res) ? res : res ? [res] : [];
         setScope((prev) => ({ ...prev, BarcodeList: rows, ItemList: rows, SearchResult: rows }));
         notify(`Loaded ${rows.length} barcode item(s)`, "info");
@@ -1235,24 +1605,10 @@ export async function dispatchStoreAction(
       }
       return true;
     }
-    if (shortFn === "SearchHistory") {
-      try {
-        const res: any = await apiClient.quantoService("SplitbarcodehistoryService", "Search", { Item: cur.SearchCondition || {} });
-        setScope((prev) => ({ ...prev, SearchResult: Array.isArray(res) ? res : [], ShowSearch: true }));
-      } catch (e: any) {
-        notify(e?.message || "History search failed", "error");
-      }
-      return true;
-    }
     if (shortFn === "Save" || shortFn === "SaveAndPrint" || shortFn === "SMSave" || shortFn === "BulkSplitProduct") {
       try {
-        if (controllerName === "LastBitBarcodeController") {
-          await apiClient.quantoService("PackbarcodeService", "CreateLastBits", { Item: { ...(cur.LastBit || {}), items: cur.ItemList || [] } });
-          notify("Last Bit Conversion saved", "success");
-        } else {
-          await apiClient.quantoService("LrinvoiceService", "ConvertItemList", { Item: { ...(cur.SplitItem || {}), items: cur.ItemList || [] } });
-          notify("Barcode Split saved", "success");
-        }
+        await apiClient.quantoService("PackbarcodeService", "CreateLastBits", { Item: { ...(cur.LastBit || {}), items: cur.ItemList || [] } });
+        notify("Last Bit Conversion saved", "success");
       } catch (e: any) {
         notify(e?.message || "Save failed", "error");
       }
@@ -1359,6 +1715,244 @@ export async function dispatchStoreAction(
 
   // 12. StockAdjustmentController (Physical Stock Audit)
   if (controllerName === "StockAdjustmentController") {
+    if (shortFn === "OpenStockAuditReport") {
+      setGridLoading(true);
+      try {
+        const res: any = await apiClient.quantoService("FullstocksyncService", "SearchFullStock", {
+          Item: cur.SearchCondition || {},
+        });
+        const rows: any[] = Array.isArray(res) ? res : [];
+        if (rows.length === 0) {
+          notify("No stock audit records found to generate report.", "info");
+          return true;
+        }
+        const totQty = rows.reduce((s, r) => s + Number(r.qty || 0), 0);
+        const totAddLess = rows.reduce((s, r) => s + Number(r.addless || 0), 0);
+        const totStock = rows.reduce((s, r) => s + Number(r.stock ?? r.qty ?? 0), 0);
+        const totTaxable = rows.reduce((s, r) => s + Number(r.taxable || 0), 0);
+        const win = window.open("", "_blank", "width=1100,height=720");
+        if (!win) {
+          notify("Pop-up blocked. Please allow pop-ups to view the Stock Audit Report.", "error");
+          return true;
+        }
+        const trs = rows
+          .map(
+            (r, idx) => `
+            <tr>
+              <td>${idx + 1}</td>
+              <td>${escapeHtmlBasic(r.barcode || "")}</td>
+              <td>${escapeHtmlBasic(r.productname || "")}</td>
+              <td>${escapeHtmlBasic(r.sectionname || "")}</td>
+              <td>${escapeHtmlBasic(r.brandname || "")}</td>
+              <td>${escapeHtmlBasic(r.size || "")}</td>
+              <td>${escapeHtmlBasic(r.designid || "")}</td>
+              <td class="num">${Math.round(Number(r.qty || 0))}</td>
+              <td class="num">${Math.round(Number(r.addless || 0))}</td>
+              <td class="num"><b>${Math.round(Number(r.stock ?? r.qty ?? 0))}</b></td>
+              <td class="num">${Math.round(Number(r.buyingprice || 0))}</td>
+              <td class="num">${Math.round(Number(r.sellingprice || 0))}</td>
+              <td class="num">${Math.round(Number(r.taxable || 0))}</td>
+              <td>${escapeHtmlBasic(r.audit_status || "")}</td>
+            </tr>`
+          )
+          .join("");
+        win.document.write(`<!doctype html>
+<html>
+<head>
+  <title>Physical Stock Audit Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; color: #0f172a; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .hdr h2 { margin: 0; font-size: 18px; color: #003d55; }
+    .btns button { padding: 6px 14px; margin-left: 6px; cursor: pointer; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; }
+    th { background: #003d55; color: #fff; font-weight: 600; }
+    tr:nth-child(even) { background: #f8fafc; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    tfoot td { background: #e2e8f0; font-weight: 700; }
+    @media print { .btns { display: none; } body { margin: 4px; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <h2>Physical Stock Audit Report (${rows.length} Records)</h2>
+    <div class="btns">
+      <button onclick="downloadCsv()">Download Excel/CSV</button>
+      <button onclick="window.print()">Print Report</button>
+      <button onclick="window.close()">Close</button>
+    </div>
+  </div>
+  <table id="auditReportTable">
+    <thead>
+      <tr>
+        <th>#</th><th>Barcode</th><th>Product</th><th>Section</th><th>Brand</th><th>Size</th><th>Design</th>
+        <th class="num">Qty</th><th class="num">Add/Less</th><th class="num">Stock</th>
+        <th class="num">Cost Price</th><th class="num">Sale Price</th><th class="num">Taxable</th><th>Status</th>
+      </tr>
+    </thead>
+    <tbody>${trs}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="7" style="text-align:right">TOTAL</td>
+        <td class="num">${Math.round(totQty)}</td>
+        <td class="num">${Math.round(totAddLess)}</td>
+        <td class="num">${Math.round(totStock)}</td>
+        <td colspan="2"></td>
+        <td class="num">${Math.round(totTaxable)}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+  <script>
+    function downloadCsv() {
+      var tbl = document.getElementById("auditReportTable");
+      var lines = [];
+      for (var i = 0; i < tbl.rows.length; i++) {
+        var row = tbl.rows[i];
+        var cols = [];
+        for (var j = 0; j < row.cells.length; j++) {
+          var cell = row.cells[j];
+          var txt = (cell.innerText || cell.textContent || "").replace(/"/g, '""').trim();
+          var span = Number(cell.colSpan || 1);
+          cols.push('"' + txt + '"');
+          for (var s = 1; s < span; s++) cols.push('""');
+        }
+        lines.push(cols.join(","));
+      }
+      var blob = new Blob(["\\uFEFF" + lines.join("\\r\\n")], { type: "text/csv;charset=utf-8;" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "physical_stock_audit_report_" + new Date().toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  </script>
+</body>
+</html>`);
+        win.document.close();
+        notify(`Opened Physical Stock Audit Report (${rows.length} records).`, "success");
+      } catch (e: any) {
+        notify(e?.message || "Failed to generate report.", "error");
+      } finally {
+        setGridLoading(false);
+      }
+      return true;
+    }
+    if (shortFn === "ShowChangeDialog") {
+      const selRows = Array.isArray(selectedGridRows) ? selectedGridRows : [];
+      if (selRows.length === 0) {
+        notify("Please select at least one stock row using the checkboxes before clicking Attributes.", "error");
+        return true;
+      }
+      const first = selRows[0] || {};
+      const barcodes = selRows.map((r: any) => String(r.barcode || "").trim()).filter(Boolean);
+      setScope((prev) => {
+        const sc = { ...(prev.SearchCondition || {}) };
+        const attrDraft = {
+          productid: first.productid || sc.productid || "",
+          brandid: first.brandid || sc.brandid || "",
+          colourid: first.colourid || sc.colourid || "",
+          materialid: first.materialid || sc.materialid || "",
+          patternid: first.patternid || sc.patternid || "",
+          styleid: first.styleid || sc.styleid || "",
+          typeid: first.typeid || sc.typeid || "",
+          sleeveid: first.sleeveid || sc.sleeveid || "",
+          fitid: first.fitid || sc.fitid || "",
+          sizeid: first.sizeid || sc.sizeid || "",
+          hsncode: first.hsncode || "",
+          pricetagid: first.pricetagid || "",
+          designid: first.designid || "",
+          companyid: first.companyid || sc.companyid || "",
+        };
+        return {
+          ...prev,
+          AttrEditBarcodes: barcodes,
+          AttrEditRows: selRows,
+          AttrOrigCondition: sc,
+          SearchCondition: { ...sc, ...attrDraft },
+        };
+      });
+      setActiveDialogId?.("ChangeAttributeDialog");
+      notify(`Editing attributes for ${barcodes.length} selected barcode(s).`, "info");
+      return true;
+    }
+    if (shortFn === "ChangeStock" || shortFn === "ChangeCompany") {
+      const barcodes: string[] = Array.isArray(cur.AttrEditBarcodes) && cur.AttrEditBarcodes.length > 0
+        ? cur.AttrEditBarcodes
+        : (Array.isArray(selectedGridRows) ? selectedGridRows.map((r: any) => String(r.barcode || "").trim()).filter(Boolean) : []);
+      if (barcodes.length === 0) {
+        notify("No stock barcode rows selected. Select row(s) and click Attributes first.", "error");
+        return true;
+      }
+      const sc = cur.SearchCondition || {};
+      const attrPayload: Record<string, any> =
+        shortFn === "ChangeCompany"
+          ? { companyid: sc.companyid }
+          : {
+              productid: sc.productid,
+              brandid: sc.brandid,
+              colourid: sc.colourid,
+              materialid: sc.materialid,
+              patternid: sc.patternid,
+              styleid: sc.styleid,
+              typeid: sc.typeid,
+              sleeveid: sc.sleeveid,
+              fitid: sc.fitid,
+              sizeid: sc.sizeid,
+              hsncode: sc.hsncode,
+              pricetagid: sc.pricetagid,
+              designid: sc.designid,
+            };
+      if (shortFn === "ChangeCompany" && (!sc.companyid || Number(sc.companyid) <= 0)) {
+        notify("Please select a valid Company.", "error");
+        return true;
+      }
+      setGridLoading(true);
+      try {
+        const res: any = await apiClient.quantoService(
+          "FullstocksyncService",
+          shortFn === "ChangeCompany" ? "ChangeCompany" : "ChangeStock",
+          {
+            Item: {
+              barcodes,
+              companyid: sc.companyid,
+              attributes: attrPayload,
+            },
+          }
+        );
+        const bcSet = new Set(barcodes.map((b) => b.toUpperCase()));
+        setScope((prev) => ({
+          ...prev,
+          // Restore search filters so the table keeps showing the user's current view
+          SearchCondition: prev.AttrOrigCondition || prev.SearchCondition,
+          SearchResult: (Array.isArray(prev.SearchResult) ? prev.SearchResult : []).map((r: any) =>
+            bcSet.has(String(r.barcode || "").trim().toUpperCase())
+              ? { ...r, audit_status: "Pending Correction" }
+              : r
+          ),
+          StockResult: (Array.isArray(prev.StockResult) ? prev.StockResult : []).map((r: any) =>
+            bcSet.has(String(r.barcode || "").trim().toUpperCase())
+              ? { ...r, audit_status: "Pending Correction" }
+              : r
+          ),
+          status: res?.message || `Pending correction saved for ${barcodes.length} barcode(s). Click Synchronize to commit.`,
+        }));
+        setActiveDialogId?.(null);
+        notify(
+          res?.message || `Pending correction saved for ${barcodes.length} barcode(s). Click Synchronize to commit to database.`,
+          "success"
+        );
+      } catch (e: any) {
+        notify(e?.message || `${shortFn} failed`, "error");
+      } finally {
+        setGridLoading(false);
+      }
+      return true;
+    }
     if (shortFn === "SearchFullStock" || shortFn === "SearchFullStockConflict" || shortFn === "SearchStock" || shortFn === "SearchforSync" || shortFn === "SearchBarcode") {
       setGridLoading(true);
       try {
@@ -1372,8 +1966,14 @@ export async function dispatchStoreAction(
           SearchResult: rows,
           BarcodeList: rows,
           AvailableStock: totalAvail,
+          status: rows.length === 0 ? "No records found. Please upload or save stock data." : "",
         }));
-        notify(rows.length ? `Loaded ${rows.length} stock audit item(s)` : "No Results Found.", "info");
+        notify(
+          rows.length
+            ? `Loaded ${rows.length} actual stock audit record(s) from database.`
+            : "No records found. Please upload or save stock data.",
+          "info"
+        );
       } catch (e: any) {
         notify(e?.message || "Audit search failed", "error");
       } finally {
@@ -1390,14 +1990,62 @@ export async function dispatchStoreAction(
       return true;
     }
     if (shortFn === "SynchronizeStockComformation" || shortFn === "SynchronizeStock" || shortFn === "SynchronizeFullStock") {
+      const itemsToSync = Array.isArray(cur.SearchResult) ? cur.SearchResult : [];
+      if (itemsToSync.length === 0) {
+        notify("No records found to synchronize. Please upload or save stock data first.", "error");
+        return true;
+      }
       setGridLoading(true);
       try {
-        await apiClient.quantoService("FullstocksyncService", "SyncFullStock", {
-          Item: { ...(cur.SearchCondition || {}), ...(cur.StockAdj || {}), items: cur.SearchResult || [] },
+        const syncRes: any = await apiClient.quantoService("FullstocksyncService", "SyncFullStock", {
+          Item: {
+            ...(cur.SearchCondition || {}),
+            ...(cur.StockAdj || {}),
+            addremovestock: cur.addremovestock !== false,
+            items: itemsToSync,
+          },
         });
-        const count = Array.isArray(cur.SearchResult) ? cur.SearchResult.length : 0;
-        setScope((prev) => ({ ...prev, SyncStock: count, status: "Synchronized Successfully." }));
-        notify("Stock synchronized successfully", "success");
+        const freshRows = Array.isArray(syncRes?.fresh_rows)
+          ? syncRes.fresh_rows
+          : (() => {
+              return [] as any[];
+            })();
+        const rowsToShow =
+          freshRows.length > 0
+            ? freshRows
+            : (() => {
+                return [] as any[];
+              })();
+        const loadedRows =
+          rowsToShow.length > 0
+            ? rowsToShow
+            : await apiClient
+                .quantoService("FullstocksyncService", "SearchFullStock", { Item: cur.SearchCondition || {} })
+                .then((r) => (Array.isArray(r) ? r : []))
+                .catch(() => []);
+        const totalAvail = syncRes?.available_stock ?? loadedRows.reduce((s: number, r: any) => s + Number(r.qty || 0), 0);
+        const applied = Number(syncRes?.applied_corrections || 0);
+        const adjusted = Number(syncRes?.applied_adjustments || 0);
+        const parts: string[] = [
+          `${syncRes?.valid_count ?? 0} valid`,
+          `${syncRes?.missing_count ?? 0} missing`,
+        ];
+        if (adjusted > 0) parts.push(`${adjusted} qty adjustment(s) saved`);
+        if (applied > 0) parts.push(`${applied} attribute correction(s) applied`);
+        setScope((prev) => ({
+          ...prev,
+          StockResult: loadedRows,
+          SearchResult: loadedRows,
+          BarcodeList: loadedRows,
+          AvailableStock: totalAvail,
+          UploadedStock: syncRes?.uploaded_stock ?? 0,
+          SyncStock: syncRes?.valid_count ?? 0,
+          SyncMissingStock: syncRes?.missing_count ?? 0,
+          MissingBarcode4Sync: syncRes?.missing_count ?? 0,
+          MissingList: Array.isArray(syncRes?.missing_items) ? syncRes.missing_items : [],
+          status: `Synchronized: ${parts.join(", ")}.`,
+        }));
+        notify(`Stock audit synchronized: ${parts.join(", ")}.`, "success");
       } catch (e: any) {
         notify(e?.message || "Synchronization failed", "error");
       } finally {
@@ -1405,7 +2053,7 @@ export async function dispatchStoreAction(
       }
       return true;
     }
-    if (shortFn === "ChangeStock" || shortFn === "Save2File" || shortFn === "SynchronizeHSN" || shortFn === "CreateBarcode") {
+    if (shortFn === "Save2File" || shortFn === "SynchronizeHSN" || shortFn === "CreateBarcode") {
       try {
         await apiClient.quantoService("FullstocksyncService", "SyncFullStock", { Item: { ...(cur.StockAdj || {}), items: cur.SearchResult || [] } });
         notify(`${shortFn} completed`, "success");

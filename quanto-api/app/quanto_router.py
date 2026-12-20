@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .billing import build_invoice
 from .database import get_db
 from .gst_validation import lookup_gstin_in_local_records, normalize_gstin, validate_gstin_or_raise
-from .models import AuditLog, Customer, Invoice, Product, PurchaseOrder, QuantoRecord, Supplier
+from .models import AuditLog, Customer, Invoice, Product, PurchaseOrder, QuantoRecord, StockMovement, Supplier
 from .schemas import InvoiceCreate, InvoiceItemCreate
 from .sreports_service import handle_sreport_service
 from .customer_payment_handlers import handle_customer_invoice_search, handle_customer_payment_action
@@ -23,13 +23,16 @@ from .analytical_handlers import handle_analytical_action, handle_analytical_dir
 from .autonumber_handlers import (
     FLOOR_CATALOG,
     QUANTO_NUMBER_TYPES,
+    acquire_sqlite_write_lock,
+    allocate_next_barcodes,
+    collect_existing_barcodes,
     consume_next_autonumber,
     filter_floors_for_location,
     filter_locations_for_company,
     handle_autonumber_action,
     seed_default_autonumbers,
 )
-from .referencelist_handlers import get_live_reference_rows, handle_referencelist_action
+from .referencelist_handlers import get_config_type_catalog, get_live_reference_rows, get_reference_type_catalog, handle_referencelist_action
 from .user_handlers import (
     DATA_PERMISSIONS,
     PERMISSION_MODULES,
@@ -238,11 +241,7 @@ STATIC_REF_LISTS: dict[str, list[dict[str, Any]]] = {
         {"id": 2, "name": "To Pay"},
         {"id": 3, "name": "Paid by Party"},
     ],
-    "AGENT": [
-        {"id": 1, "name": "Direct Loom"},
-        {"id": 2, "name": "Sri Murugan Textiles Agency"},
-        {"id": 3, "name": "Kanchi Silk Brokers"},
-    ],
+    "AGENT": [],
     "EMPLOY": [
         {"id": 1, "code": "TEST", "name": "TEST"},
         {"id": 2, "code": "BILL-1", "name": "BILL-1"},
@@ -1048,22 +1047,29 @@ def get_reference_list(
     def _with_custom_attrs(attr_key: str, base_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return get_live_reference_rows(attr_key, db, base_rows)
 
-    if key == "SECTION":
+    if key == "REFERENCETYPE":
+        return get_reference_type_catalog(db)
+    if key == "CONFIGREFERENCETYPE":
+        return get_config_type_catalog(db)
+    if key in ("SALESCOUNTER", "SALESCOUNTERS", "SECTION", "SECTIONS", "DIVISION", "DIVISIONS"):
+        sec_rows = _with_custom_attrs("SECTION", [])
+        if sec_rows:
+            return sec_rows
         return _with_custom_attrs("DIVISION", STATIC_REF_LISTS["DIVISION"])
     if key == "CITYMAP":
         return _with_custom_attrs("CITY", STATIC_REF_LISTS["CITY"])
     if key == "TDSLEDGERS":
         return STATIC_REF_LISTS["FULL-TDSLEDGERS"]
-    if key in ("FULL-LOCATION", "LOCATION", "RETAILLOCATION", "ALLLOCATION") and companyid is not None:
-        base_locs = _with_custom_attrs(key if key != "FULL-LOCATION" else "LOCATION", STATIC_REF_LISTS.get(key, STATIC_REF_LISTS["LOCATION"]))
-        return filter_locations_for_company(base_locs, companyid)
+    if key in ("FULL-LOCATION", "LOCATION", "LOCATIONS", "RETAILLOCATION", "ALLLOCATION", "MYRETAILLOCATION", "DELIVERYLOCATION"):
+        live_locs = _with_custom_attrs("LOCATION", [])
+        if companyid is not None:
+            return filter_locations_for_company(live_locs, companyid)
+        return live_locs
     if key == "FLOOR":
         base_floors = _with_custom_attrs("FLOOR", FLOOR_CATALOG)
         return filter_floors_for_location(base_floors, locationid)
     if key == "NUMBERTYPE":
         return QUANTO_NUMBER_TYPES
-    if key == "FULL-LOCATION":
-        return STATIC_REF_LISTS["LOCATION"]
     if key == "FULL-VOUCHERTYPE":
         return []
     if key == "FULL-PURCHASETYPE":
@@ -1124,6 +1130,80 @@ def get_reference_list(
             seen_names.add(bname.upper())
             base_brands.append({**bd, "id": int(br.id), "name": bname, "code": bd.get("code") or br.doc_no})
         return base_brands
+
+    if key in ("AGENT", "AGENTS"):
+        removed_demo_agents = {
+            "AGENT",
+            "DIRECT LOOM",
+            "SRI MURUGAN TEXTILES AGENCY",
+            "KANCHI SILK BROKERS",
+        }
+        out_agents: List[Dict[str, Any]] = []
+        seen_names: set[str] = set()
+        agent_recs = (
+            db.query(QuantoRecord)
+            .filter(QuantoRecord.service.ilike("AgentService"))
+            .order_by(QuantoRecord.id.asc())
+            .all()
+        )
+        for ar in agent_recs:
+            try:
+                ad = json.loads(ar.payload_json or "{}")
+            except Exception:
+                continue
+            aname = str(ad.get("name") or "").strip()
+            if not aname or aname.upper() in seen_names or ad.get("isactive") is False:
+                continue
+            if aname.upper() in removed_demo_agents:
+                continue
+            seen_names.add(aname.upper())
+            out_agents.append({
+                **ad,
+                "id": int(ar.id),
+                "name": aname,
+                "code": str(ad.get("code") or ar.doc_no or "").strip(),
+            })
+        for ca in _with_custom_attrs("AGENT", []):
+            cname = str(ca.get("name") or "").strip()
+            if not cname or cname.upper() in seen_names or cname.upper() in removed_demo_agents:
+                continue
+            seen_names.add(cname.upper())
+            out_agents.append(ca)
+        return out_agents
+
+    if key in ("TRANSPORT", "TRANSPORTS", "TRANSPORTER"):
+        out_transports: List[Dict[str, Any]] = []
+        seen_names: set[str] = set()
+        transport_recs = (
+            db.query(QuantoRecord)
+            .filter(QuantoRecord.service.ilike("TransportService"))
+            .order_by(QuantoRecord.id.asc())
+            .all()
+        )
+        for tr in transport_recs:
+            try:
+                td = json.loads(tr.payload_json or "{}")
+            except Exception:
+                continue
+            tname = str(td.get("name") or "").strip()
+            if not tname or tname.upper() in seen_names or td.get("isactive") is False:
+                continue
+            seen_names.add(tname.upper())
+            out_transports.append({
+                **td,
+                "id": int(tr.id),
+                "name": tname,
+                "code": str(td.get("code") or tr.doc_no or "").strip(),
+            })
+        for ct in _with_custom_attrs("TRANSPORT", []):
+            cname = str(ct.get("name") or "").strip()
+            if not cname or cname.upper() in seen_names:
+                continue
+            seen_names.add(cname.upper())
+            out_transports.append(ct)
+        if out_transports:
+            return out_transports
+        return _with_custom_attrs("TRANSPORT", STATIC_REF_LISTS["TRANSPORT"])
 
     if key in STATIC_REF_LISTS:
         return _with_custom_attrs(key, STATIC_REF_LISTS[key])
@@ -1521,6 +1601,155 @@ def execute_quanto_service(
         if sys_res is not None:
             return sys_res
 
+    if svc.lower() == "salesofferreturnservice":
+        if act in ("search", "getall", "list"):
+            filt = dict(payload.get("Item") or payload.get("item") or payload.get("Condition") or payload)
+            q_bill = str(filt.get("billno") or filt.get("entryno") or filt.get("search") or filt.get("keyword") or "").strip().lower()
+            q_cust = str(filt.get("customername") or filt.get("customer") or filt.get("phoneno") or "").strip().lower()
+            q_bc = str(filt.get("barcode") or "").strip().lower()
+            q_prod = str(filt.get("product") or filt.get("productname") or "").strip().lower()
+            q_from = str(filt.get("fromdate") or filt.get("billdate") or "").strip()[:10]
+            q_to = str(filt.get("todate") or "").strip()[:10]
+
+            recs = (
+                db.query(QuantoRecord)
+                .filter(QuantoRecord.service == "SalesofferreturnService")
+                .order_by(QuantoRecord.id.desc())
+                .all()
+            )
+            results: List[Dict[str, Any]] = []
+            for r in recs:
+                try:
+                    d = json.loads(r.payload_json or "{}")
+                except Exception:
+                    continue
+                d["id"] = r.id
+                ret_no = str(d.get("billno") or d.get("entryno") or f"SR-{r.id}").strip()
+                ret_date = str(d.get("returndate") or d.get("billdate") or (r.created_at.isoformat() if r.created_at else "")).strip()[:10]
+                cust_txt = f"{d.get('customername') or ''} {d.get('particulars') or ''} {d.get('phoneno') or ''}".lower()
+                items_list = d.get("Billitems") or []
+
+                if q_bill and q_bill not in ret_no.lower() and q_bill not in str(d.get("entryno") or "").lower():
+                    continue
+                if q_cust and q_cust not in cust_txt:
+                    continue
+                if q_from and ret_date and ret_date < q_from:
+                    continue
+                if q_to and ret_date and ret_date > q_to:
+                    continue
+                if q_bc and not any(q_bc in str(li.get("barcode") or "").lower() for li in items_list):
+                    continue
+                if q_prod and not any(q_prod in str(li.get("product") or li.get("productname") or "").lower() for li in items_list):
+                    continue
+
+                if not d.get("billno"):
+                    d["billno"] = ret_no
+                if not d.get("entryno"):
+                    d["entryno"] = ret_no
+                if not d.get("returndate") and ret_date:
+                    d["returndate"] = ret_date
+                if d.get("amount") in (None, "") and d.get("total") not in (None, ""):
+                    d["amount"] = d["total"]
+                if not d.get("status"):
+                    d["status"] = "Returned"
+                results.append(d)
+            return results
+
+        if act in ("get", "getbyid", "edit"):
+            rec_id = payload.get("id") or (payload.get("Item") or {}).get("id")
+            if rec_id not in (None, "", 0, "0"):
+                r = (
+                    db.query(QuantoRecord)
+                    .filter(QuantoRecord.service == "SalesofferreturnService", QuantoRecord.id == int(rec_id))
+                    .first()
+                )
+                if r:
+                    d = json.loads(r.payload_json or "{}")
+                    d["id"] = r.id
+                    return d
+            raise HTTPException(status_code=404, detail="Return bill not found")
+
+        if act == "save":
+            item_in = dict(payload.get("Item") or payload.get("item") or payload)
+            rec_id = item_in.get("id")
+            existing_rec = None
+            if rec_id not in (None, "", 0, "0"):
+                existing_rec = (
+                    db.query(QuantoRecord)
+                    .filter(QuantoRecord.service == "SalesofferreturnService", QuantoRecord.id == int(rec_id))
+                    .first()
+                )
+            today_iso = date.today().isoformat()
+            if not item_in.get("billno") and not item_in.get("entryno"):
+                cnt = db.query(QuantoRecord).filter(QuantoRecord.service == "SalesofferreturnService").count()
+                gen_no = f"SR-2627-{cnt + 1:04d}"
+                item_in["entryno"] = gen_no
+                item_in["billno"] = gen_no
+            else:
+                ret_no_norm = str(item_in.get("billno") or item_in.get("entryno")).strip()
+                item_in.setdefault("billno", ret_no_norm)
+                item_in.setdefault("entryno", ret_no_norm)
+            item_in.setdefault("returndate", str(item_in.get("billdate") or today_iso)[:10])
+            tot_val = float(item_in.get("total") or item_in.get("netamount") or item_in.get("amount") or 0)
+            item_in["amount"] = round(tot_val, 2)
+            item_in.setdefault("total", round(tot_val, 2))
+            item_in.setdefault("status", "Returned")
+            item_in.setdefault("particulars", str(item_in.get("customername") or "Sales Return").strip() or "Sales Return")
+
+            if existing_rec:
+                existing_rec.payload_json = json.dumps(item_in)
+                existing_rec.updated_at = datetime.now(timezone.utc)
+                target_rec = existing_rec
+            else:
+                target_rec = QuantoRecord(
+                    service="SalesofferreturnService",
+                    payload_json=json.dumps(item_in),
+                )
+                db.add(target_rec)
+            db.flush()
+            item_in["id"] = target_rec.id
+            target_rec.payload_json = json.dumps(item_in)
+
+            # Idempotently restock returned Billitems (prevent duplicate stock updates)
+            ret_ref = str(item_in.get("billno") or item_in.get("entryno") or f"SR-{target_rec.id}").strip()
+            for li in item_in.get("Billitems") or []:
+                pid_raw = li.get("productId") or li.get("productid")
+                if pid_raw in (None, "", 0, "0"):
+                    continue
+                try:
+                    qty_int = int(round(float(li.get("qty") or 0)))
+                except Exception:
+                    qty_int = 0
+                if qty_int <= 0:
+                    continue
+                prod = db.get(Product, int(float(pid_raw)))
+                if not prod:
+                    continue
+                bc = str(li.get("barcode") or prod.barcode or "").strip()
+                mv_ref = f"{ret_ref}:{bc}" if bc else ret_ref
+                already = (
+                    db.query(StockMovement.id)
+                    .filter(
+                        StockMovement.reason == "sales_return",
+                        StockMovement.product_id == prod.id,
+                        StockMovement.reference == mv_ref,
+                    )
+                    .first()
+                )
+                if not already:
+                    prod.stock_qty = int(prod.stock_qty or 0) + qty_int
+                    db.add(
+                        StockMovement(
+                            product_id=prod.id,
+                            change_qty=qty_int,
+                            reason="sales_return",
+                            reference=mv_ref,
+                        )
+                    )
+            db.commit()
+            db.refresh(target_rec)
+            return {"success": True, "id": target_rec.id, "Item": item_in}
+
     if svc.lower() == "autonumberservice":
         auto_res = handle_autonumber_action(act, payload, db, STATIC_REF_LISTS["LOCATION"])
         if auto_res is not None:
@@ -1850,6 +2079,22 @@ def execute_quanto_service(
             q_code = str(flt_p.get("code") or "").strip().lower()
             q_name = str(flt_p.get("name") or "").strip().lower()
             q_inact = bool(flt_p.get("inactive"))
+            q_daily = bool(flt_p.get("isdailyprice"))
+
+            def _opt_int_filter(val: Any) -> int | None:
+                if val in (None, "", "null", "undefined"):
+                    return None
+                try:
+                    return int(float(val))
+                except Exception:
+                    return None
+
+            q_salestaxid = _opt_int_filter(flt_p.get("salestaxid"))
+            q_salescounterid = _opt_int_filter(flt_p.get("salescounterid"))
+            q_sellingmode = _opt_int_filter(flt_p.get("sellingmode"))
+            q_barcodemode = _opt_int_filter(flt_p.get("barcodemode"))
+            q_producttype = _opt_int_filter(flt_p.get("producttype"))
+
             rows = db.query(Product).order_by(Product.id.desc()).all()
             prof_rows = db.query(QuantoRecord).filter(QuantoRecord.service == "ProductProfile").all()
             prof_by_pid: dict[str, dict[str, Any]] = {}
@@ -1858,10 +2103,14 @@ def execute_quanto_service(
                     prof_by_pid[str(pr.doc_no)] = json.loads(pr.payload_json or "{}")
                 except Exception:
                     pass
+            def_comp_rec = db.query(QuantoRecord).filter(QuantoRecord.service == "CompanyService").order_by(QuantoRecord.id.asc()).first()
+            def_comp_id = int(def_comp_rec.id) if def_comp_rec else None
             tax_map = {5.0: 1, 12.0: 2, 18.0: 3, 0.0: 4}
             out_p = []
             for r in rows:
                 pd = prof_by_pid.get(str(r.id), {})
+                if not pd.get("prodcompanyid") and def_comp_id is not None:
+                    pd = {**pd, "prodcompanyid": def_comp_id}
                 is_active = pd.get("isactive", True)
                 if q_inact and is_active:
                     continue
@@ -1869,6 +2118,27 @@ def execute_quanto_service(
                     continue
                 if q_name and q_name not in (r.name or "").lower():
                     continue
+                salestax_val = pd.get("salestaxid") or tax_map.get(float(r.gst_rate or 5.0), 1)
+                purchasetax_val = pd.get("purchasetaxid") or tax_map.get(float(r.gst_rate or 5.0), 1)
+                barcodemode_val = pd.get("barcodemode") if pd.get("barcodemode") is not None else 0
+                sellingmode_val = pd.get("sellingmode") if pd.get("sellingmode") is not None else 1
+                producttype_val = pd.get("producttype") if pd.get("producttype") is not None else 0
+                salescounter_val = pd.get("salescounterid")
+                isdaily_val = bool(pd.get("isdailyprice", False))
+
+                if q_salestaxid is not None and q_salestaxid > 0 and int(salestax_val or 0) != q_salestaxid:
+                    continue
+                if q_salescounterid is not None and q_salescounterid > 0 and int(salescounter_val or 0) != q_salescounterid:
+                    continue
+                if q_sellingmode is not None and q_sellingmode > 0 and int(sellingmode_val or 0) != q_sellingmode:
+                    continue
+                if q_barcodemode is not None and int(barcodemode_val) != q_barcodemode:
+                    continue
+                if q_producttype is not None and int(producttype_val) != q_producttype:
+                    continue
+                if q_daily and not isdaily_val:
+                    continue
+
                 out_p.append({
                     **pd,
                     "id": r.id,
@@ -1880,16 +2150,17 @@ def execute_quanto_service(
                     "brand": r.brand,
                     "hsncode": r.hsn_code,
                     "gst_rate": r.gst_rate,
-                    "salestaxid": pd.get("salestaxid") or tax_map.get(float(r.gst_rate or 5.0), 1),
-                    "purchasetaxid": pd.get("purchasetaxid") or tax_map.get(float(r.gst_rate or 5.0), 1),
-                    "barcodemode": pd.get("barcodemode") if pd.get("barcodemode") is not None else 0,
-                    "sellingmode": pd.get("sellingmode") if pd.get("sellingmode") is not None else 1,
-                    "producttype": pd.get("producttype") if pd.get("producttype") is not None else 0,
+                    "salestaxid": salestax_val,
+                    "purchasetaxid": purchasetax_val,
+                    "barcodemode": barcodemode_val,
+                    "sellingmode": sellingmode_val,
+                    "producttype": producttype_val,
                     "basebuyingprice": r.cost_price,
                     "sellingprice": r.selling_price,
                     "mrp": r.mrp,
                     "stockqty": r.stock_qty,
                     "qty": r.stock_qty,
+                    "isdailyprice": isdaily_val,
                     "isactive": is_active,
                 })
             return out_p
@@ -2497,104 +2768,262 @@ def execute_quanto_service(
         return {"success": True, "lrexpense": new_exp}
 
     if svc.lower() == "stockservice" and act in ("genaratebarcode", "generatebarcode", "genaratebarcodemultiple", "generatebarcodemultiple", "resetbarcodeprintcount"):
-        inv_id = payload.get("invoiceid") or (payload.get("Invoice") or {}).get("id") or (payload.get("Item") or {}).get("invoiceid")
-        target_item = payload.get("Item") or payload
-        target_uid = target_item.get("uniqueid")
-        target_sno = target_item.get("sno")
-        recs = db.query(QuantoRecord).filter(QuantoRecord.service == "LrinvoiceService").order_by(QuantoRecord.id.desc()).all()
-        used_seq = 89041001010
-        for r in recs:
-            try:
-                p = json.loads(r.payload_json or "{}")
-                for li in p.get("Lrinvoiceitems") or []:
-                    bc = str(li.get("barcode") or "")
-                    if bc.isdigit() and int(bc) >= used_seq:
-                        used_seq = int(bc)
-            except Exception:
-                pass
-        for pr in db.query(Product).all():
-            bc = str(pr.barcode or "")
-            if bc.isdigit() and int(bc) >= used_seq:
-                used_seq = int(bc)
+        acquire_sqlite_write_lock(db)
+        try:
+            inv_id = payload.get("invoiceid") or (payload.get("Invoice") or {}).get("id") or (payload.get("Item") or {}).get("invoiceid")
+            target_item = payload.get("Item") or payload
+            target_uid = target_item.get("uniqueid")
+            target_sno = target_item.get("sno")
+            recs = db.query(QuantoRecord).filter(QuantoRecord.service == "LrinvoiceService").order_by(QuantoRecord.id.desc()).all()
 
-        target_rec = None
-        if inv_id:
-            target_rec = db.query(QuantoRecord).filter(QuantoRecord.service == "LrinvoiceService", QuantoRecord.id == int(inv_id)).first()
+            target_rec = None
+            if inv_id:
+                target_rec = db.query(QuantoRecord).filter(QuantoRecord.service == "LrinvoiceService", QuantoRecord.id == int(inv_id)).first()
+                if not target_rec:
+                    raise HTTPException(status_code=404, detail=f"Invoice {inv_id} not found for barcode generation")
+            if target_rec is None and target_uid is not None:
+                for r in recs:
+                    p = json.loads(r.payload_json or "{}")
+                    if any(str(li.get("uniqueid")) == str(target_uid) for li in (p.get("Lrinvoiceitems") or [])):
+                        target_rec = r
+                        break
+            if target_rec is None and not inv_id and recs:
+                target_rec = recs[0]
+
             if not target_rec:
-                raise HTTPException(status_code=404, detail=f"Invoice {inv_id} not found for barcode generation")
-        if target_rec is None and target_uid is not None:
-            for r in recs:
-                p = json.loads(r.payload_json or "{}")
-                if any(str(li.get("uniqueid")) == str(target_uid) for li in (p.get("Lrinvoiceitems") or [])):
-                    target_rec = r
-                    break
-        if target_rec is None and not inv_id and recs:
-            target_rec = recs[0]
+                raise HTTPException(status_code=404, detail="No invoice record found for barcode generation")
 
-        if not target_rec:
-            raise HTTPException(status_code=404, detail="No invoice record found for barcode generation")
-
-        inv_data = json.loads(target_rec.payload_json or "{}")
-        items = list(inv_data.get("Lrinvoiceitems") or [])
-        if not is_products_complete(inv_data):
-            raise HTTPException(
-                status_code=400,
-                detail="Complete Step 3 (Product Entry) with at least one valid product item before generating barcodes.",
+            inv_data = json.loads(target_rec.payload_json or "{}")
+            items = list(inv_data.get("Lrinvoiceitems") or [])
+            has_valid_item = any(
+                int(float(it.get("productid") or 0)) > 0 and float(it.get("buyingqty") or 0) > 0
+                for it in items
+                if isinstance(it, dict)
             )
-        if not inv_data.get("isdirectpurchase") and not inv_data.get("is_grn"):
-            lr_id_val = inv_data.get("lrid")
-            lr_rec_chk = (
-                db.query(QuantoRecord).filter(QuantoRecord.service == "LrentryService", QuantoRecord.id == int(lr_id_val)).first()
-                if lr_id_val
-                else None
-            )
-            if not lr_rec_chk or not is_lr_entry_complete(_safe_json(lr_rec_chk.payload_json)) or not is_invoice_complete(inv_data):
+            if not is_products_complete(inv_data) and not (items and has_valid_item):
                 raise HTTPException(
                     status_code=400,
-                    detail="Complete Transport Entry (Step 1), Invoice Details (Step 2), and Product Entry (Step 3) before generating barcodes.",
+                    detail="Complete Step 3 (Product Entry) with at least one valid product item before generating barcodes.",
                 )
-        generated_count = 0
-        updated_item = None
+            if not inv_data.get("isdirectpurchase") and not inv_data.get("is_grn"):
+                lr_id_val = inv_data.get("lrid")
+                lr_rec_chk = (
+                    db.query(QuantoRecord).filter(QuantoRecord.service == "LrentryService", QuantoRecord.id == int(lr_id_val)).first()
+                    if lr_id_val
+                    else None
+                )
+                if not lr_rec_chk or not is_lr_entry_complete(_safe_json(lr_rec_chk.payload_json)) or not is_invoice_complete(inv_data):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Complete Transport Entry (Step 1), Invoice Details (Step 2), and Product Entry (Step 3) before generating barcodes.",
+                    )
 
-        if act == "resetbarcodeprintcount":
-            for li in items:
-                li["printcount"] = 0
-        elif "multiple" in act:
-            for li in items:
-                if not str(li.get("barcode") or "").strip():
-                    used_seq += 1
-                    li["barcode"] = str(used_seq)
+            # Resolve product barcodemode profiles and invoice company/location/floor context
+            prod_modes: dict[str, int] = {}
+            for pr in db.query(QuantoRecord).filter(QuantoRecord.service == "ProductProfile").all():
+                try:
+                    pd = json.loads(pr.payload_json or "{}")
+                    if pd.get("barcodemode") is not None:
+                        prod_modes[str(pr.doc_no)] = int(pd["barcodemode"])
+                except Exception:
+                    pass
+            inv_company_id = int(inv_data.get("companyid") or 12)
+            inv_location_id = int(inv_data["locationid"]) if inv_data.get("locationid") not in (None, "", 0, "0") else None
+            inv_floor_id = int(inv_data["floorid"]) if inv_data.get("floorid") not in (None, "", 0, "0") else None
+            existing_barcodes = collect_existing_barcodes(db)
+
+            generated_count = 0
+            skipped_count = 0
+            failed_rows: List[Dict[str, Any]] = []
+            allocated_barcodes: List[str] = []
+            seq_meta: Dict[str, Any] = {}
+            updated_item = None
+            selected_only = bool(payload.get("selected_only"))
+            incoming_selected = payload.get("Items")
+            has_selected_list = isinstance(incoming_selected, list) and len(incoming_selected) > 0
+            selected_count = 0
+
+            def _row_matches_target(li: Dict[str, Any], target_obj: Dict[str, Any]) -> bool:
+                t_uid = target_obj.get("uniqueid")
+                t_sno = target_obj.get("sno")
+                t_id = target_obj.get("id")
+                if t_uid not in (None, "", 0, "0") and str(li.get("uniqueid") or "") == str(t_uid):
+                    return True
+                if t_uid in (None, "", 0, "0") and t_sno not in (None, ""):
+                    if str(li.get("sno") or "") == str(t_sno):
+                        t_pid = target_obj.get("productid") or (target_obj.get("Details") or {}).get("productid")
+                        li_pid = li.get("productid") or (li.get("Details") or {}).get("productid")
+                        if not t_pid or str(li_pid or "") == str(t_pid):
+                            return True
+                if t_uid in (None, "", 0, "0") and t_sno in (None, "") and t_id not in (None, "", 0, "0"):
+                    return str(li.get("id") or "") == str(t_id)
+                return False
+
+            def _validate_barcode_row(li: Dict[str, Any]) -> str | None:
+                p_id = li.get("productid") or (li.get("Details") or {}).get("productid")
+                p_name = str(li.get("productname") or (li.get("Details") or {}).get("productname") or "").strip()
+                if not p_id and not p_name:
+                    return "Missing product"
+                try:
+                    qty_val = float(li.get("buyingqty") or 0)
+                except Exception:
+                    qty_val = 0.0
+                if qty_val <= 0:
+                    return "Quantity must be greater than 0"
+                return None
+
+            def _sync_barcode_inward_stock(li: Dict[str, Any], bc: str, qty_val: float) -> None:
+                qty_int = int(round(float(qty_val or 0)))
+                if qty_int <= 0 or not bc:
+                    return
+                det = li.get("Details") or {}
+                pid_raw = li.get("productid") or det.get("productid")
+                if pid_raw in (None, "", 0, "0"):
+                    return
+                try:
+                    prod = db.get(Product, int(float(pid_raw)))
+                except Exception:
+                    prod = None
+                if not prod:
+                    return
+                already = (
+                    db.query(StockMovement.id)
+                    .filter(
+                        StockMovement.reason == "barcode_inward",
+                        StockMovement.reference == bc,
+                    )
+                    .first()
+                )
+                if already:
+                    return
+                prod.stock_qty = int(prod.stock_qty or 0) + qty_int
+                cost_val = float(li.get("basebuyingprice") or li.get("buyingprice") or 0)
+                mrp_val = float(li.get("mrp") or 0)
+                sell_val = float(li.get("finalprice") or li.get("sellingprice") or li.get("mrp") or 0)
+                if float(prod.cost_price or 0) <= 0 and cost_val > 0:
+                    prod.cost_price = cost_val
+                if float(prod.mrp or 0) <= 0 and mrp_val > 0:
+                    prod.mrp = mrp_val
+                if float(prod.selling_price or 0) <= 0 and sell_val > 0:
+                    prod.selling_price = sell_val
+                db.add(
+                    StockMovement(
+                        product_id=prod.id,
+                        change_qty=qty_int,
+                        reason="barcode_inward",
+                        reference=bc,
+                    )
+                )
+
+            if act == "resetbarcodeprintcount":
+                for li in items:
+                    li["printcount"] = 0
+            elif "multiple" in act and not selected_only:
+                selected_count = len(items)
+                for li in items:
+                    if str(li.get("barcode") or "").strip():
+                        skipped_count += 1
+                        continue
+                    err_msg = _validate_barcode_row(li)
+                    if err_msg:
+                        failed_rows.append({
+                            "sno": li.get("sno"),
+                            "productname": li.get("productname") or "",
+                            "reason": err_msg,
+                        })
+                        continue
+                    p_mode = prod_modes.get(str(li.get("productid") or (li.get("Details") or {}).get("productid") or ""))
+                    codes, seq_meta = allocate_next_barcodes(
+                        db,
+                        count=1,
+                        companyid=inv_company_id,
+                        locationid=inv_location_id,
+                        floorid=inv_floor_id,
+                        barcodemode=p_mode,
+                        existing_barcodes=existing_barcodes,
+                    )
+                    li["barcode"] = codes[0]
+                    allocated_barcodes.append(codes[0])
                     qty = float(li.get("buyingqty") or 0)
                     li["sellableqty"] = qty
                     li["actualqty"] = qty
                     li["allowgenerte"] = False
-                    generated_count += 1
-        else:
-            for li in items:
-                uid_match = target_uid is not None and str(li.get("uniqueid")) == str(target_uid)
-                sno_match = target_sno is not None and str(li.get("sno")) == str(target_sno)
-                if uid_match or (target_uid is None and sno_match):
-                    if not str(li.get("barcode") or "").strip():
-                        used_seq += 1
-                        li["barcode"] = str(used_seq)
-                    qty = float(li.get("buyingqty") or 0)
-                    li["sellableqty"] = qty
-                    li["actualqty"] = qty
-                    li["allowgenerte"] = False
+                    _sync_barcode_inward_stock(li, codes[0], qty)
                     updated_item = li
                     generated_count += 1
-                    break
+            else:
+                if selected_only and not has_selected_list:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Please select at least one product row to generate barcodes.",
+                    )
+                targets: List[Dict[str, Any]] = (
+                    [t for t in incoming_selected if isinstance(t, dict)]
+                    if has_selected_list
+                    else ([target_item] if isinstance(target_item, dict) else [])
+                )
+                matched_indices: set[int] = set()
+                for t_obj in targets:
+                    for idx, li in enumerate(items):
+                        if idx in matched_indices:
+                            continue
+                        if _row_matches_target(li, t_obj):
+                            matched_indices.add(idx)
+                            break
+                selected_count = len(matched_indices)
+                if selected_count == 0:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="None of the selected product rows were found in this invoice.",
+                    )
+                for idx in sorted(matched_indices):
+                    li = items[idx]
+                    if str(li.get("barcode") or "").strip():
+                        skipped_count += 1
+                        updated_item = updated_item or li
+                        continue
+                    err_msg = _validate_barcode_row(li)
+                    if err_msg:
+                        failed_rows.append({
+                            "sno": li.get("sno"),
+                            "productname": li.get("productname") or "",
+                            "reason": err_msg,
+                        })
+                        continue
+                    p_mode = prod_modes.get(str(li.get("productid") or (li.get("Details") or {}).get("productid") or ""))
+                    codes, seq_meta = allocate_next_barcodes(
+                        db,
+                        count=1,
+                        companyid=inv_company_id,
+                        locationid=inv_location_id,
+                        floorid=inv_floor_id,
+                        barcodemode=p_mode,
+                        existing_barcodes=existing_barcodes,
+                    )
+                    li["barcode"] = codes[0]
+                    allocated_barcodes.append(codes[0])
+                    qty = float(li.get("buyingqty") or 0)
+                    li["sellableqty"] = qty
+                    li["actualqty"] = qty
+                    li["allowgenerte"] = False
+                    _sync_barcode_inward_stock(li, codes[0], qty)
+                    updated_item = li
+                    generated_count += 1
 
-        inv_data["id"] = target_rec.id
-        inv_data["Lrinvoiceitems"] = items
-        inv_data["generatedpieces"] = sum(int(float(li.get("sellableqty") or 0)) for li in items if li.get("barcode"))
-        inv_data["noofpieces"] = sum(int(float(li.get("buyingqty") or 0)) for li in items)
-        inv_data["PendingBarcodes"] = sum(1 for li in items if not str(li.get("barcode") or "").strip())
-        inv_data["isgenerated"] = inv_data["PendingBarcodes"] == 0 and len(items) > 0
-        target_rec.payload_json = json.dumps(inv_data)
-        target_rec.updated_at = datetime.now(timezone.utc)
-        db.commit()
-        db.refresh(target_rec)
+            inv_data["id"] = target_rec.id
+            inv_data["Lrinvoiceitems"] = items
+            inv_data["generatedpieces"] = sum(int(float(li.get("sellableqty") or 0)) for li in items if li.get("barcode"))
+            inv_data["noofpieces"] = sum(int(float(li.get("buyingqty") or 0)) for li in items)
+            inv_data["PendingBarcodes"] = sum(1 for li in items if not str(li.get("barcode") or "").strip())
+            inv_data["isgenerated"] = inv_data["PendingBarcodes"] == 0 and len(items) > 0
+            target_rec.payload_json = json.dumps(inv_data)
+            target_rec.updated_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(target_rec)
+        except Exception:
+            db.rollback()
+            raise
+
         wf_state = None
         if inv_data.get("lrid"):
             lr_rec_bc = db.query(QuantoRecord).filter(QuantoRecord.service == "LrentryService", QuantoRecord.id == int(inv_data["lrid"])).first()
@@ -2605,7 +3034,13 @@ def execute_quanto_service(
                 wf_state = evaluate_transport_workflow(db, lr_id=lr_rec_bc.id, invoice_id=target_rec.id)
         return {
             "success": True,
+            "selected": selected_count,
             "generated": generated_count,
+            "skipped": skipped_count,
+            "failed": len(failed_rows),
+            "failed_rows": failed_rows,
+            "allocated_barcodes": allocated_barcodes,
+            "autonumber": seq_meta,
             "Item": updated_item,
             "Invoice": {**inv_data, "id": target_rec.id},
             **({"workflow": wf_state} if wf_state else {}),
@@ -2647,8 +3082,11 @@ def execute_quanto_service(
                 li["sellableqty"] = 0
                 li["allowgenerte"] = True
             else:
+                prev_barcode = str(li.get("barcode") or "").strip()
                 for k, v in inc.items():
                     if k != "Details":
+                        if k == "barcode" and prev_barcode and not str(v or "").strip():
+                            continue
                         li[k] = v
                 if isinstance(inc.get("Details"), dict):
                     li["Details"] = {**(li.get("Details") or {}), **inc["Details"]}
@@ -2992,10 +3430,36 @@ def execute_quanto_service(
             pname = str(entity.get("name") or "").strip()
             if not pname:
                 raise HTTPException(status_code=400, detail="Product Name is required")
-            pcode = str(entity.get("code") or "").strip().upper() or f"PRD-{int(datetime.now(timezone.utc).timestamp()) % 100000}"
-            tax_pct_by_id = {1: 5.0, 2: 12.0, 3: 18.0, 4: 0.0}
+            raw_pcode = str(entity.get("code") or "").strip().upper()
+            if raw_pcode:
+                pcode = raw_pcode
+            else:
+                auto_pcode = consume_next_autonumber(
+                    db,
+                    "products.code",
+                    companyid=int(entity.get("prodcompanyid") or 12),
+                )
+                pcode = auto_pcode or f"PRD-{int(datetime.now(timezone.utc).timestamp()) % 100000}"
+
+            tax_pct_by_id: dict[int, float] = {
+                int(t["id"]): float(t.get("percentage") or 0)
+                for t in STATIC_REF_LISTS.get("SALESTAX", [])
+                if t.get("id") is not None
+            }
+            for tr in db.query(QuantoRecord).filter(QuantoRecord.service.ilike("TaxService")).all():
+                try:
+                    td = json.loads(tr.payload_json or "{}")
+                    tid = int(td.get("id") or 0)
+                    if tid > 0 and td.get("taxpercentage") is not None:
+                        tax_pct_by_id[tid] = float(td["taxpercentage"])
+                except Exception:
+                    pass
             stax_id = int(entity.get("salestaxid") or 1)
-            gst_val = float(entity.get("gst_rate") or tax_pct_by_id.get(stax_id, 5.0))
+            gst_val = float(
+                tax_pct_by_id[stax_id]
+                if stax_id in tax_pct_by_id
+                else (entity.get("gst_rate") if entity.get("gst_rate") not in (None, "") else 5.0)
+            )
             hsn_val = str(entity.get("hsncode") or entity.get("hsn") or "5007").strip()
             pid = int(entity.get("id") or 0)
             prod_obj = db.query(Product).filter(Product.id == pid).first() if pid > 0 else None
@@ -3022,6 +3486,14 @@ def execute_quanto_service(
                 prod_obj.name = pname
                 prod_obj.hsn_code = hsn_val
                 prod_obj.gst_rate = gst_val
+                if entity.get("basebuyingprice") not in (None, ""):
+                    prod_obj.cost_price = float(entity.get("basebuyingprice"))
+                if entity.get("sellingprice") not in (None, ""):
+                    prod_obj.selling_price = float(entity.get("sellingprice"))
+                if entity.get("mrp") not in (None, ""):
+                    prod_obj.mrp = float(entity.get("mrp"))
+                if entity.get("barcode") not in (None, ""):
+                    prod_obj.barcode = str(entity.get("barcode")).strip()
             prof_rec = (
                 db.query(QuantoRecord)
                 .filter(QuantoRecord.service == "ProductProfile", QuantoRecord.doc_no == str(prod_obj.id))
@@ -3040,6 +3512,8 @@ def execute_quanto_service(
                 "code": prod_obj.code,
                 "name": prod_obj.name,
                 "hsncode": prod_obj.hsn_code,
+                "salestaxid": stax_id,
+                "purchasetaxid": int(entity.get("purchasetaxid") or old_prof.get("purchasetaxid") or stax_id),
                 "gst_rate": prod_obj.gst_rate,
                 "user_created": True,
             }
@@ -3526,10 +4000,36 @@ def execute_quanto_service(
             pname = str(entity.get("name") or "").strip()
             if not pname:
                 raise HTTPException(status_code=400, detail="Product Name is required")
-            pcode = str(entity.get("code") or "").strip().upper() or f"PRD-{int(datetime.now(timezone.utc).timestamp()) % 100000}"
-            tax_pct_by_id = {1: 5.0, 2: 12.0, 3: 18.0, 4: 0.0}
+            raw_pcode = str(entity.get("code") or "").strip().upper()
+            if raw_pcode:
+                pcode = raw_pcode
+            else:
+                auto_pcode = consume_next_autonumber(
+                    db,
+                    "products.code",
+                    companyid=int(entity.get("prodcompanyid") or 12),
+                )
+                pcode = auto_pcode or f"PRD-{int(datetime.now(timezone.utc).timestamp()) % 100000}"
+
+            tax_pct_by_id: dict[int, float] = {
+                int(t["id"]): float(t.get("percentage") or 0)
+                for t in STATIC_REF_LISTS.get("SALESTAX", [])
+                if t.get("id") is not None
+            }
+            for tr in db.query(QuantoRecord).filter(QuantoRecord.service.ilike("TaxService")).all():
+                try:
+                    td = json.loads(tr.payload_json or "{}")
+                    tid = int(td.get("id") or 0)
+                    if tid > 0 and td.get("taxpercentage") is not None:
+                        tax_pct_by_id[tid] = float(td["taxpercentage"])
+                except Exception:
+                    pass
             stax_id = int(entity.get("salestaxid") or 1)
-            gst_val = float(entity.get("gst_rate") or tax_pct_by_id.get(stax_id, 5.0))
+            gst_val = float(
+                tax_pct_by_id[stax_id]
+                if stax_id in tax_pct_by_id
+                else (entity.get("gst_rate") if entity.get("gst_rate") not in (None, "") else 5.0)
+            )
             hsn_val = str(entity.get("hsncode") or entity.get("hsn") or "5007").strip()
             pid = int(entity.get("id") or 0)
             prod_obj = db.query(Product).filter(Product.id == pid).first() if pid > 0 else None
@@ -3556,6 +4056,14 @@ def execute_quanto_service(
                 prod_obj.name = pname
                 prod_obj.hsn_code = hsn_val
                 prod_obj.gst_rate = gst_val
+                if entity.get("basebuyingprice") not in (None, ""):
+                    prod_obj.cost_price = float(entity.get("basebuyingprice"))
+                if entity.get("sellingprice") not in (None, ""):
+                    prod_obj.selling_price = float(entity.get("sellingprice"))
+                if entity.get("mrp") not in (None, ""):
+                    prod_obj.mrp = float(entity.get("mrp"))
+                if entity.get("barcode") not in (None, ""):
+                    prod_obj.barcode = str(entity.get("barcode")).strip()
             prof_rec = (
                 db.query(QuantoRecord)
                 .filter(QuantoRecord.service == "ProductProfile", QuantoRecord.doc_no == str(prod_obj.id))
@@ -3574,6 +4082,8 @@ def execute_quanto_service(
                 "code": prod_obj.code,
                 "name": prod_obj.name,
                 "hsncode": prod_obj.hsn_code,
+                "salestaxid": stax_id,
+                "purchasetaxid": int(entity.get("purchasetaxid") or old_prof.get("purchasetaxid") or stax_id),
                 "gst_rate": prod_obj.gst_rate,
                 "user_created": True,
             }
@@ -3717,7 +4227,7 @@ def execute_quanto_service(
             raw_ids = [rec_id]
         id_ints = [int(x) for x in raw_ids if x is not None and str(x).strip() != ""]
         if svc.lower() in ("productservice", "productsservice") and id_ints:
-            from .models import InvoiceItem, StockMovement
+            from .models import InvoiceItem
             for pid_d in id_ints:
                 used = (
                     db.query(InvoiceItem).filter(InvoiceItem.product_id == pid_d).first()

@@ -22,6 +22,13 @@ import {
   resolveReportGridRows,
 } from "../data/sreportsGridConfigs";
 import {
+  applyJumpPriceAdjustment,
+  computePopupTotals,
+  distributeQuantity,
+  parseJumpSizeSpec,
+  validateSizeDetailRows,
+} from "./sizeDetailHelpers";
+import {
   evalAngularExpr,
   evalSelectOptions,
   getPath,
@@ -103,6 +110,8 @@ import {
   getStoreControllerInitState,
   dispatchStoreAction,
   resolvePackBarcodeHistoryCols,
+  resolveSplitBarcodeGridCols,
+  resolveStockAuditGridCols,
   resolvePromotionSearchGridCols,
   resolveStoreTransactionGridCols,
   resolveTailoringGridCols,
@@ -965,6 +974,7 @@ export const QuantoTemplatePage: React.FC = () => {
     closeActiveScreen,
     getDraftForRoute,
     saveDraftForRoute,
+    clearDraftForRoute,
     registerEscapeHandlers,
   } = useScreenStack();
 
@@ -1117,6 +1127,26 @@ export const QuantoTemplatePage: React.FC = () => {
     return { mainDoc: doc, ngTemplates: tpls };
   }, [htmlText]);
 
+  useEffect(() => {
+    if (activeDialogId !== "MultiSize") return;
+    const t = window.setTimeout(() => {
+      const dlg = document.querySelector(".ngdialog-react-content");
+      if (!dlg) return;
+      const firstInput = Array.from(
+        dlg.querySelectorAll<HTMLInputElement>('input[type="text"], input:not([type]), input[type="number"]')
+      ).find((el) => !el.disabled && !el.readOnly && el.offsetParent !== null);
+      if (firstInput) {
+        firstInput.focus();
+        try {
+          firstInput.select();
+        } catch {
+          // ignore
+        }
+      }
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [activeDialogId]);
+
   // Load template HTML, controllersSchema.json, reference lists, and initial SQLite data
   useEffect(() => {
     let cancelled = false;
@@ -1206,6 +1236,9 @@ export const QuantoTemplatePage: React.FC = () => {
             get: (_, prop: string) => {
               if (prop === "p_SHOWVALUE") {
                 return { view: isStaff, create: false, edit: false, delete: false, print: false };
+              }
+              if (prop === "p_HIDESUPPLIER") {
+                return { view: false, create: false, edit: false, delete: false, print: false };
               }
               const allowed = hasMenuPermission(prop, appState.user.role);
               return { view: allowed, create: allowed, edit: allowed, modify: allowed, delete: allowed, print: allowed };
@@ -2122,12 +2155,72 @@ export const QuantoTemplatePage: React.FC = () => {
             ? wfInv.Items.filter((it: any) => it && typeof it === "object" && !(it.productid && !it.invoiceno))
             : [];
           initScope.InvoiceTax = createEmptyInvoiceTax(entryTypes);
+          const TN_CITIES_AND_STATES = new Set([
+            "TAMILNADU", "TAMIL NADU", "TN",
+            "MADURAI", "CHENNAI", "COIMBATORE", "TRICHY", "TIRUCHIRAPPALLI",
+            "SALEM", "ERODE", "TIRUPUR", "TIRUPPUR", "VELLORE", "THANJAVUR",
+            "TUTICORIN", "THOOTHUKUDI", "TIRUNELVELI", "NAGERCOIL", "DINDIGUL",
+            "KANCHIPURAM", "KANCHEEPURAM", "KARUR", "NAMAKKAL", "HOSUR",
+            "CUDDALORE", "KUMBAKONAM", "SIVAKASI", "RAJAPALAYAM", "POLLACHI",
+            "DHARMAPURI", "ELAMPILLAI", "ARPUKOTTAI", "CHETTIARPATTI",
+            "KALLAKURCHI", "KALLAKURICHI", "NEGAMAM", "PALACODE",
+            "SRIVILLIPUTHUR", "VILLUPURAM", "VIRUDHUNAGAR", "THENI",
+            "RAMANATHAPURAM", "NAGAPATTINAM", "PUDUKKOTTAI", "KRISHNAGIRI",
+            "TIRUVANNAMALAI", "PERAMBALUR", "ARIYALUR", "MAYILADUTHURAI",
+            "TENKASI", "KALLAKURICHI", "RANIPET", "TIRUPATTUR", "CHENGALPATTU",
+          ]);
+          const resolveIsInterstateFromLrAndSup = (lrObj: any, supObj: any): boolean => {
+            const supGst = String(supObj?.gstno || supObj?.gst || lrObj?.suppliergstno || "").trim().toUpperCase();
+            if (/^\d{2}/.test(supGst)) {
+              return supGst.slice(0, 2) !== "33";
+            }
+            const lrFromId = lrObj?.fromlocationid;
+            if (lrFromId !== undefined && lrFromId !== null && lrFromId !== "" && String(lrFromId) !== "0") {
+              const allLocs = [
+                ...(Array.isArray(initScope.FromLocations) ? initScope.FromLocations : []),
+                ...(Array.isArray(initScope.City) ? initScope.City : []),
+                ...(Array.isArray(initScope.State) ? initScope.State : []),
+              ];
+              const hit = allLocs.find((x: any) => String(x.id) === String(lrFromId));
+              const hitName = String(hit?.name || "").trim().toUpperCase();
+              if (hitName) {
+                return !TN_CITIES_AND_STATES.has(hitName);
+              }
+            }
+            const stateId = lrObj?.stateid ?? lrObj?.fromstateid ?? supObj?.stateid;
+            if (stateId !== undefined && stateId !== null && stateId !== "" && String(stateId) !== "0") {
+              const states = Array.isArray(initScope.State) ? initScope.State : [];
+              const stHit = states.find((x: any) => String(x.id) === String(stateId));
+              const stName = String(stHit?.name || "").trim().toUpperCase();
+              if (stName) {
+                return !(stName.includes("TAMIL") && stName.includes("NADU"));
+              }
+            }
+            const rawCity = String(supObj?.city || lrObj?.fromcity || "").trim().toUpperCase();
+            if (rawCity) {
+              return !TN_CITIES_AND_STATES.has(rawCity);
+            }
+            return false;
+          };
+          const autoInterstate = resolveIsInterstateFromLrAndSup(wfLr, matchedSup);
           initScope.InvoiceItem = wfInv
             ? {
               ...wfInv,
               id: wfInv.id || 0,
               companyid: defCoId,
               suppliercompanyid: defSupId,
+              isinterstate:
+                wfInv.isinterstate !== undefined
+                  ? Boolean(wfInv.isinterstate)
+                  : wfInv.isinterstatesale !== undefined
+                    ? Boolean(wfInv.isinterstatesale)
+                    : autoInterstate,
+              isinterstatesale:
+                wfInv.isinterstatesale !== undefined
+                  ? Boolean(wfInv.isinterstatesale)
+                  : wfInv.isinterstate !== undefined
+                    ? Boolean(wfInv.isinterstate)
+                    : autoInterstate,
               entrydate: toInputDate(wfInv.entrydate) || todayIso,
               invoicedate: toInputDate(wfInv.invoicedate) || todayIso,
               Lrinvoicetaxitems: Array.isArray(wfInv.Lrinvoicetaxitems) ? wfInv.Lrinvoicetaxitems : [],
@@ -2137,6 +2230,8 @@ export const QuantoTemplatePage: React.FC = () => {
               id: 0,
               companyid: defCoId,
               suppliercompanyid: defSupId,
+              isinterstate: autoInterstate,
+              isinterstatesale: autoInterstate,
               entrydate: todayIso,
               invoicedate: toInputDate(wfLr?.invoicedate) || todayIso,
               invoiceno: wfLr?.invoiceno || "",
@@ -3633,8 +3728,10 @@ export const QuantoTemplatePage: React.FC = () => {
             apiId: apiProd.id,
             barcode: apiProd.barcode,
             name: apiProd.name,
+            mrp: apiProd.mrp ?? apiProd.selling_price,
             salePrice: apiProd.selling_price,
             gstPct: apiProd.gst_rate,
+            stockQty: apiProd.stock_qty,
           };
         } catch {
           matched = null;
@@ -3715,7 +3812,7 @@ export const QuantoTemplatePage: React.FC = () => {
       const now = performance.now();
       if (now - lastScanKeyRef.current > 80) scanBufRef.current = "";
       lastScanKeyRef.current = now;
-      if (e.key === "Enter" && scanBufRef.current.length >= 4) {
+      if (e.key === "Enter" && scanBufRef.current.length >= 1) {
         const code = scanBufRef.current;
         scanBufRef.current = "";
         addBarcodeToPos(code);
@@ -4909,7 +5006,9 @@ export const QuantoTemplatePage: React.FC = () => {
             suppliergst: supGst,
             InvoiceItem: {
               ...(prev.InvoiceItem || {}),
-              ...(shortFn === "SupplierCompChanged" && sup ? { isinterstatesale: isInterstate } : {}),
+              ...(shortFn === "SupplierCompChanged" && sup
+                ? { isinterstate: isInterstate, isinterstatesale: isInterstate }
+                : {}),
             },
           }));
         } else if (controllerName === "InvoiceController" && shortFn === "SetPONo") {
@@ -5136,6 +5235,618 @@ export const QuantoTemplatePage: React.FC = () => {
             ...prev,
             ItemDetails: recomputeInvItem(prev.ItemDetails || {}, prev.Invoice || {}, prev.PurchaseTax || [], mode),
           }));
+        } else if (controllerName === "ProductController" && shortFn === "ShowImportDialog") {
+          setScope((prev) => ({
+            ...prev,
+            ImportRows: [],
+            ImportErrorRows: [],
+            ImportError: "",
+            ImportInfo: "Select an Excel (.xlsx) or CSV (.csv) file containing Product columns (Code, Name, Product Type, Sales Tax, Purchase Tax, Group, HSN, Brand).",
+            Importing: false,
+            SelectAll: false,
+            SelectedCount: () => {
+              const rows = Array.isArray(scopeRef.current?.ImportRows) ? scopeRef.current.ImportRows : [];
+              return rows.filter((r: any) => Boolean(r._selected)).length;
+            },
+          }));
+          setActiveDialogId("ImportProducts");
+          continue;
+        } else if (controllerName === "ProductController" && shortFn === "OnFileSelected") {
+          const fileObj: File | undefined = localVars.__file;
+          if (!fileObj) continue;
+          const lower = fileObj.name.toLowerCase();
+          if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls") && !lower.endsWith(".csv")) {
+            setScope((prev) => ({
+              ...prev,
+              ImportRows: [],
+              ImportErrorRows: [],
+              ImportError: "Unsupported file format. Please choose a .xlsx or .csv file.",
+              ImportInfo: "",
+            }));
+            continue;
+          }
+          setScope((prev) => ({
+            ...prev,
+            ImportError: "",
+            ImportErrorRows: [],
+            ImportInfo: `Reading ${fileObj.name}...`,
+            ImportRows: [],
+          }));
+          try {
+            const b64 = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ""));
+              reader.onerror = () => reject(new Error("Failed to read file."));
+              reader.readAsDataURL(fileObj);
+            });
+            const resp = await fetch("/api/products/import/parse", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ filename: fileObj.name, content_base64: b64 }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+              setScope((prev) => ({
+                ...prev,
+                ImportRows: [],
+                ImportError: data?.detail || "Failed to parse file.",
+                ImportInfo: "",
+              }));
+              continue;
+            }
+            const parsedRows: any[] = Array.isArray(data?.rows) ? data.rows : [];
+            const errRows = parsedRows.filter((r) => r._status === "error");
+            setScope((prev) => ({
+              ...prev,
+              ImportRows: parsedRows,
+              ImportErrorRows: errRows,
+              SelectAll: parsedRows.length > 0 && parsedRows.every((r) => r._selected),
+              ImportError: data.invalidRows > 0 ? `${data.invalidRows} row(s) have validation issues and were unchecked.` : "",
+              ImportInfo: `Loaded ${data.totalRows} row(s) from ${fileObj.name} (header row ${data.headerRow}). Valid: ${data.validRows}.`,
+            }));
+          } catch (err: any) {
+            setScope((prev) => ({
+              ...prev,
+              ImportRows: [],
+              ImportError: err?.message || "Upload failed.",
+              ImportInfo: "",
+            }));
+          }
+          continue;
+        } else if (controllerName === "ProductController" && shortFn === "ToggleSelectAll") {
+          const checked = Boolean(scopeRef.current?.SelectAll);
+          const curRows: any[] = Array.isArray(scopeRef.current?.ImportRows) ? scopeRef.current.ImportRows : [];
+          const eligibleCount = curRows.filter((r) => !r._message && r._status !== "ok").length;
+          if (checked && eligibleCount === 0 && curRows.length > 0) {
+            notify(`0 eligible rows to select (${curRows.length} rows already saved or have validation errors).`, "info");
+          }
+          const nextRows = curRows.map((r: any) => ({
+            ...r,
+            _selected: checked ? (!r._message && r._status !== "ok") : false,
+          }));
+          const nextSelectAll = checked && eligibleCount > 0;
+          scopeRef.current = { ...scopeRef.current, ImportRows: nextRows, SelectAll: nextSelectAll };
+          setScope((prev) => ({
+            ...prev,
+            ImportRows: nextRows,
+            SelectAll: nextSelectAll,
+          }));
+          continue;
+        } else if (controllerName === "ProductController" && shortFn === "ExportImportErrors") {
+          const errs = Array.isArray(scopeRef.current?.ImportErrorRows) ? scopeRef.current.ImportErrorRows : [];
+          if (errs.length > 0) {
+            exportRowsToCsv(
+              "product_import_errors.csv",
+              ["Row", "Code", "Name", "Error Reason"],
+              errs.map((r: any) => [r._excelRow ?? "", r.code ?? "", r.name ?? "", r._message ?? ""])
+            );
+          }
+          continue;
+        } else if (controllerName === "ProductController" && shortFn === "ImportSelected") {
+          const cur = scopeRef.current;
+          const allRows: any[] = Array.isArray(cur.ImportRows) ? cur.ImportRows : [];
+          const selected = allRows.filter((r) => r._selected);
+          if (selected.length === 0) {
+            notify("Please select at least one valid product row to import.", "error");
+            continue;
+          }
+          setScope((prev) => ({
+            ...prev,
+            Importing: true,
+            ImportError: "",
+            ImportInfo: `Importing ${selected.length} product(s)...`,
+          }));
+          try {
+            const resp = await fetch("/api/products/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rows: selected }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+              setScope((prev) => ({
+                ...prev,
+                Importing: false,
+                ImportError: data?.detail || "Product import failed.",
+                ImportInfo: "",
+              }));
+              continue;
+            }
+            const resMap = new Map<number, any>();
+            for (const rr of data.results || []) {
+              resMap.set(Number(rr._excelRow), rr);
+            }
+            const updatedRows = allRows.map((r) => {
+              const hit = resMap.get(Number(r._excelRow));
+              if (!hit) return r;
+              return {
+                ...r,
+                _status: hit.status === "ok" ? "ok" : "error",
+                _message: hit.message || "",
+                _selected: hit.status === "ok" ? false : r._selected,
+              };
+            });
+            const freshProds = await apiClient.quantoService("ProductsService", "Search", { Item: {} });
+            const prodRows = Array.isArray(freshProds) ? freshProds : [];
+            setScope((prev) => ({
+              ...prev,
+              Importing: false,
+              ImportRows: updatedRows,
+              ImportErrorRows: updatedRows.filter((r) => r._status === "error"),
+              ImportInfo: `Import complete: ${data.imported} saved, ${data.skipped} skipped (duplicate), ${data.failed} failed.`,
+              ImportError: data.failed > 0 ? `${data.failed} row(s) failed validation.` : "",
+              SearchResult: prodRows,
+              List: prodRows,
+            }));
+            if (data.imported > 0) {
+              notify(`Imported ${data.imported} product(s) to database.`, "success");
+            }
+          } catch (err: any) {
+            setScope((prev) => ({
+              ...prev,
+              Importing: false,
+              ImportError: err?.message || "Import request failed.",
+            }));
+          }
+          continue;
+        } else if (controllerName === "SupplierController" && shortFn === "ShowImportDialog") {
+          setScope((prev) => ({
+            ...prev,
+            ImportRows: [],
+            ImportError: "",
+            ImportInfo: "Select an Excel (.xlsx) or CSV (.csv) file containing Supplier columns (Code, Name, GSTIN, City, State, Mobile).",
+            ImportProgress: 0,
+            Importing: false,
+            SelectAll: true,
+            SelectedCount: () => {
+              const rows = Array.isArray(scopeRef.current?.ImportRows) ? scopeRef.current.ImportRows : [];
+              return rows.filter((r: any) => r._selected).length;
+            },
+          }));
+          setActiveDialogId("ImportSuppliers");
+          continue;
+        } else if (controllerName === "SupplierController" && shortFn === "OnFileSelected") {
+          const fileObj: File | undefined = localVars.__file;
+          if (!fileObj) continue;
+          const lower = fileObj.name.toLowerCase();
+          if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls") && !lower.endsWith(".csv")) {
+            setScope((prev) => ({
+              ...prev,
+              ImportRows: [],
+              ImportError: "Unsupported file format. Please choose a .xlsx or .csv file.",
+              ImportInfo: "",
+            }));
+            continue;
+          }
+          setScope((prev) => ({
+            ...prev,
+            ImportError: "",
+            ImportInfo: `Reading ${fileObj.name}...`,
+            ImportRows: [],
+          }));
+          try {
+            const b64 = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ""));
+              reader.onerror = () => reject(new Error("Failed to read file."));
+              reader.readAsDataURL(fileObj);
+            });
+            const resp = await fetch("/api/suppliers/import/parse", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ filename: fileObj.name, content_base64: b64 }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+              setScope((prev) => ({
+                ...prev,
+                ImportRows: [],
+                ImportError: data?.detail || "Failed to parse file.",
+                ImportInfo: "",
+              }));
+              continue;
+            }
+            const parsedRows: any[] = Array.isArray(data?.rows) ? data.rows : [];
+            setScope((prev) => ({
+              ...prev,
+              ImportRows: parsedRows,
+              SelectAll: parsedRows.length > 0 && parsedRows.every((r) => r._selected),
+              ImportError: data.invalidRows > 0 ? `${data.invalidRows} row(s) have validation issues and were unchecked.` : "",
+              ImportInfo: `Loaded ${data.totalRows} row(s) from ${fileObj.name} (header row ${data.headerRow}). Valid: ${data.validRows}.`,
+            }));
+          } catch (err: any) {
+            setScope((prev) => ({
+              ...prev,
+              ImportRows: [],
+              ImportError: err?.message || "Upload failed.",
+              ImportInfo: "",
+            }));
+          }
+          continue;
+        } else if (controllerName === "SupplierController" && shortFn === "ToggleSelectAll") {
+          const checked = Boolean(scopeRef.current?.SelectAll);
+          const curRows: any[] = Array.isArray(scopeRef.current?.ImportRows) ? scopeRef.current.ImportRows : [];
+          const eligibleCount = curRows.filter((r) => !r._message && r._status !== "ok").length;
+          if (checked && eligibleCount === 0 && curRows.length > 0) {
+            notify(`0 eligible rows to select (${curRows.length} rows already saved or have validation errors).`, "info");
+          }
+          const nextRows = curRows.map((r: any) => ({
+            ...r,
+            _selected: checked ? (!r._message && r._status !== "ok") : false,
+          }));
+          const nextSelectAll = checked && eligibleCount > 0;
+          scopeRef.current = { ...scopeRef.current, ImportRows: nextRows, SelectAll: nextSelectAll };
+          setScope((prev) => ({
+            ...prev,
+            ImportRows: nextRows,
+            SelectAll: nextSelectAll,
+          }));
+          continue;
+        } else if (controllerName === "SupplierController" && shortFn === "ImportSelected") {
+          const cur = scopeRef.current;
+          const allRows: any[] = Array.isArray(cur.ImportRows) ? cur.ImportRows : [];
+          const selected = allRows.filter((r) => r._selected);
+          if (selected.length === 0) {
+            notify("Please select at least one valid supplier row to import.", "error");
+            continue;
+          }
+          setScope((prev) => ({
+            ...prev,
+            Importing: true,
+            ImportProgress: 0,
+            ImportError: "",
+            ImportInfo: `Importing ${selected.length} supplier(s)...`,
+          }));
+          try {
+            const resp = await fetch("/api/suppliers/import", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rows: selected }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+              setScope((prev) => ({
+                ...prev,
+                Importing: false,
+                ImportError: data?.detail || "Supplier import failed.",
+                ImportInfo: "",
+              }));
+              continue;
+            }
+            const resMap = new Map<number, any>();
+            for (const rr of data.results || []) {
+              resMap.set(Number(rr._excelRow), rr);
+            }
+            const updatedRows = allRows.map((r) => {
+              const hit = resMap.get(Number(r._excelRow));
+              if (!hit) return r;
+              return {
+                ...r,
+                _status: hit.status === "ok" ? "ok" : "error",
+                _message: hit.message || "",
+                _selected: hit.status === "ok" ? false : r._selected,
+              };
+            });
+            const freshSuppliers = await apiClient.quantoService("SupplierService", "Search", { Item: {} });
+            const supRows = Array.isArray(freshSuppliers) ? freshSuppliers : [];
+            setScope((prev) => ({
+              ...prev,
+              Importing: false,
+              ImportProgress: selected.length,
+              ImportRows: updatedRows,
+              ImportInfo: `Import complete: ${data.imported} saved, ${data.skipped} skipped (duplicate), ${data.failed} failed.`,
+              ImportError: data.failed > 0 ? `${data.failed} row(s) failed validation. Hover over "Failed" for details.` : "",
+              SearchResult: supRows,
+              List: supRows,
+            }));
+            if (data.imported > 0) {
+              notify(`Imported ${data.imported} supplier(s) to database.`, "success");
+            }
+          } catch (err: any) {
+            setScope((prev) => ({
+              ...prev,
+              Importing: false,
+              ImportError: err?.message || "Import request failed.",
+            }));
+          }
+          continue;
+        } else if (controllerName === "LRInvoiceItemsController" && shortFn === "findLastPrice") {
+          const cur = scopeRef.current;
+          const szId = Number(cur.ItemDetails?.Details?.sizeid ?? 0);
+          if (szId === -2 || szId === -3 || szId === -4) {
+            if (activeDialogId === "MultiSize") {
+              continue;
+            }
+            const pid = Number(cur.ProductSearch?.ProductID || cur.ItemDetails?.productid || 0);
+            if (!pid) {
+              notify("Please select a Product before opening Size Detail.", "error");
+              continue;
+            }
+            const existingList = Array.isArray(cur.PopupList) ? cur.PopupList : [];
+            const targetQty = Number(cur.ItemDetails?.buyingqty || 0);
+            const totals = computePopupTotals(existingList, targetQty);
+            setScope((prev) => ({
+              ...prev,
+              IsJump: szId === -2,
+              isSizeGroup: szId === -4,
+              isView: false,
+              CanClear: true,
+              PopupList: existingList,
+              Created: totals.created,
+              Total: totals.totalQty,
+              TotalAmount: totals.totalAmount,
+              sizeInfo: prev.sizeInfo || "",
+              AllowChangePrice: Boolean(prev.AllowChangePrice),
+            }));
+            setActiveDialogId("MultiSize");
+            continue;
+          }
+        } else if (controllerName === "LRInvoiceItemsController" && activeDialogId === "MultiSize" && shortFn === "CreateItems") {
+          const cur = scopeRef.current;
+          const rawSpec = String(cur.sizeInfo || "").trim();
+          const parsed = parseJumpSizeSpec(rawSpec, Array.isArray(cur.SizeList) ? cur.SizeList : []);
+          if (parsed.error) {
+            notify(parsed.error, "error");
+            continue;
+          }
+          const existing: any[] = Array.isArray(cur.PopupList) ? [...cur.PopupList] : [];
+          const existingKeys = new Set(existing.map((r) => String(r.sizename || "").trim().toUpperCase()));
+          const base = recomputeInvItem(
+            { ...(cur.ItemDetails || createEmptyInvItem(1)) },
+            cur.Invoice || {},
+            cur.PurchaseTax || [],
+            "tax"
+          );
+          const added: any[] = [];
+          const skipped: string[] = [];
+          for (const sz of parsed.sizes) {
+            const key = sz.trim().toUpperCase();
+            if (existingKeys.has(key)) {
+              skipped.push(sz);
+              continue;
+            }
+            existingKeys.add(key);
+            added.push({
+              sizename: sz,
+              sizeid: -2,
+              qty: 1,
+              basebuyingprice: base.basebuyingprice ?? "",
+              purchasediscount: base.purchasediscount ?? 0,
+              purchasediscountpercentage: base.purchasediscountpercentage ?? 0,
+              marginpercentage: base.marginpercentage ?? 0,
+              sellingprice: base.sellingprice ?? "",
+              mrp: base.mrp ?? base.sellingprice ?? "",
+              salediscountpercentage: base.salediscountpercentage ?? 0,
+              salediscount: base.salediscount ?? 0,
+              finalprice: base.finalprice ?? base.sellingprice ?? "",
+            });
+          }
+          const combined = [...existing, ...added];
+          const targetQty = Number(cur.ItemDetails?.buyingqty || 0);
+          const nextList =
+            targetQty > 0 && combined.length > 0
+              ? (() => {
+                const shares = distributeQuantity(targetQty, combined.length);
+                return combined.map((r, idx) => ({ ...r, qty: shares[idx] }));
+              })()
+              : combined;
+          const totals = computePopupTotals(nextList, targetQty);
+          setScope((prev) => ({
+            ...prev,
+            PopupList: nextList,
+            Created: totals.created,
+            Total: totals.totalQty,
+            TotalAmount: totals.totalAmount,
+            sizeInfo: "",
+          }));
+          if (skipped.length > 0) {
+            notify(`Added ${added.length} size(s); skipped duplicate(s): ${skipped.join(", ")}`, "info");
+          } else {
+            notify(
+              targetQty > 0
+                ? `Generated ${added.length} size(s) and distributed ${totals.created}/${totals.totalQty}.`
+                : `Generated ${added.length} size row(s).`,
+              "success"
+            );
+          }
+          continue;
+        } else if (controllerName === "LRInvoiceItemsController" && activeDialogId === "MultiSize" && shortFn === "Delete") {
+          const target = args[0] || localVars.item;
+          setScope((prev) => {
+            const list: any[] = Array.isArray(prev.PopupList) ? prev.PopupList : [];
+            const nextList = list.filter((r) => r !== target && r.sizename !== target?.sizename);
+            const targetQty = Number(prev.ItemDetails?.buyingqty || 0);
+            const totals = computePopupTotals(nextList, targetQty);
+            return { ...prev, PopupList: nextList, Created: totals.created, Total: totals.totalQty, TotalAmount: totals.totalAmount };
+          });
+          continue;
+        } else if (controllerName === "LRInvoiceItemsController" && activeDialogId === "MultiSize" && shortFn === "Clear") {
+          setScope((prev) => ({ ...prev, PopupList: [], Created: 0, Total: Number(prev.ItemDetails?.buyingqty || 0), TotalAmount: 0, sizeInfo: "" }));
+          continue;
+        } else if (
+          controllerName === "LRInvoiceItemsController" &&
+          activeDialogId === "MultiSize" &&
+          ["QtyChanged", "PriceChanged", "SalePriceChanged", "MRPChanged", "salesdiscountpercentagechanged", "salesdiscountchanged", "finalpricechanged"].includes(shortFn)
+        ) {
+          const rowItem = args[0] || localVars.item;
+          const modeMap: Record<string, any> = {
+            PriceChanged: "cost",
+            SalePriceChanged: "sale",
+            MRPChanged: "mrp",
+            salesdiscountpercentagechanged: "salediscount",
+            salesdiscountchanged: "salediscount",
+            finalpricechanged: "final",
+          };
+          setScope((prev) => {
+            const list: any[] = Array.isArray(prev.PopupList) ? prev.PopupList : [];
+            const nextList = list.map((r) => {
+              if (r !== rowItem && r.sizename !== rowItem?.sizename) return r;
+              if (shortFn === "QtyChanged") return { ...r, qty: rowItem?.qty ?? r.qty };
+              return recomputeInvItem({ ...r, ...rowItem }, prev.Invoice || {}, prev.PurchaseTax || [], modeMap[shortFn] || "cost");
+            });
+            const targetQty = Number(prev.ItemDetails?.buyingqty || 0);
+            const totals = computePopupTotals(nextList, targetQty);
+            return { ...prev, PopupList: nextList, Created: totals.created, Total: totals.totalQty, TotalAmount: totals.totalAmount };
+          });
+          continue;
+        } else if (controllerName === "LRInvoiceItemsController" && activeDialogId === "MultiSize" && shortFn === "IncreasePrice") {
+          const cur = scopeRef.current;
+          const list: any[] = Array.isArray(cur.PopupList) ? cur.PopupList : [];
+          const res = applyJumpPriceAdjustment(list, String(cur.priceincrement || ""), cur.ItemDetails || {}, (row, mode) =>
+            recomputeInvItem(row, cur.Invoice || {}, cur.PurchaseTax || [], mode as any)
+          );
+          if (res.error) {
+            notify(res.error, "error");
+            continue;
+          }
+          const targetQty = Number(cur.ItemDetails?.buyingqty || 0);
+          const totals = computePopupTotals(res.next, targetQty);
+          setScope((prev) => ({
+            ...prev,
+            PopupList: res.next,
+            Created: totals.created,
+            Total: totals.totalQty,
+            TotalAmount: totals.totalAmount,
+          }));
+          notify("Prices adjusted by size range.", "success");
+          continue;
+        } else if (controllerName === "LRInvoiceItemsController" && activeDialogId === "MultiSize" && shortFn === "Validate") {
+          const cur = scopeRef.current;
+          const targetQty = Number(cur.ItemDetails?.buyingqty || 0);
+          const v = validateSizeDetailRows(Array.isArray(cur.PopupList) ? cur.PopupList : [], targetQty);
+          if (!v.valid) {
+            notify(v.error || "Invalid size details.", "error");
+          } else {
+            const t = computePopupTotals(cur.PopupList || [], targetQty);
+            notify(`Validated ${t.rowCount} size(s): ${t.created}/${t.totalQty}, Value: ${t.totalAmount.toFixed(2)}`, "success");
+          }
+          continue;
+        } else if (controllerName === "LRInvoiceItemsController" && activeDialogId === "MultiSize" && shortFn === "Selected") {
+          const cur = scopeRef.current;
+          const list: any[] = Array.isArray(cur.PopupList) ? cur.PopupList : [];
+          const targetQty = Number(cur.ItemDetails?.buyingqty || 0);
+          const v = validateSizeDetailRows(list, targetQty);
+          if (!v.valid) {
+            notify(v.error || "Invalid size details.", "error");
+            continue;
+          }
+          const pid = Number(cur.ProductSearch?.ProductID || cur.ItemDetails?.productid || 0);
+          if (!pid) {
+            notify("Please select a Product first.", "error");
+            continue;
+          }
+          const allProds: any[] = cur.AllProductList || cur.ProductList || [];
+          const prod = allProds.find((p) => Number(p.id) === pid);
+          const brandObj = (cur.BrandName || []).find((b: any) => String(b.id) === String(cur.ItemDetails?.Details?.brandid));
+          const colObj = (cur.ColorList || []).find((c: any) => String(c.id) === String(cur.ItemDetails?.Details?.colourid));
+          const sizeListArr: any[] = Array.isArray(cur.SizeList) ? cur.SizeList : [];
+          const existingItems: any[] = Array.isArray(cur.Invoice?.Lrinvoiceitems) ? [...cur.Invoice.Lrinvoiceitems] : [];
+          let maxSno = existingItems.reduce((m, r) => Math.max(m, Number(r.sno || 0)), 0);
+          const newRows: any[] = [];
+          for (const szRow of list) {
+            maxSno += 1;
+            const realSizeName = String(szRow.sizename || szRow.size || "").trim();
+            const matchedSizeObj = sizeListArr.find(
+              (s: any) =>
+                Number(s?.id) > 0 &&
+                (String(s?.name || "").trim().toUpperCase() === realSizeName.toUpperCase() ||
+                  String(s?.code || "").trim().toUpperCase() === realSizeName.toUpperCase())
+            );
+            const resolvedSizeId = matchedSizeObj ? matchedSizeObj.id : null;
+            const computed = recomputeInvItem(
+              {
+                ...(cur.ItemDetails || {}),
+                sno: maxSno,
+                productid: pid,
+                buyingqty: Number(szRow.qty || 0),
+                basebuyingprice: szRow.basebuyingprice !== "" ? szRow.basebuyingprice : cur.ItemDetails?.basebuyingprice,
+                sellingprice: szRow.sellingprice !== "" ? szRow.sellingprice : cur.ItemDetails?.sellingprice,
+                mrp: szRow.mrp !== "" ? szRow.mrp : cur.ItemDetails?.mrp,
+                salediscountpercentage: szRow.salediscountpercentage ?? cur.ItemDetails?.salediscountpercentage,
+                salediscount: szRow.salediscount ?? cur.ItemDetails?.salediscount,
+                finalprice: szRow.finalprice !== "" ? szRow.finalprice : cur.ItemDetails?.finalprice,
+              },
+              cur.Invoice || {},
+              cur.PurchaseTax || [],
+              "tax"
+            );
+            computed.Details = {
+              ...(computed.Details || {}),
+              productid: pid,
+              productname: prod?.name || computed.Details?.productname || "",
+              printingname: prod?.name || computed.Details?.printingname || "",
+              sizeid: resolvedSizeId,
+              sizename: realSizeName,
+              size: realSizeName,
+              brandname: brandObj?.name || "",
+              colourname: colObj?.name || "",
+            };
+            computed.productname = computed.Details.productname;
+            computed.sizeid = resolvedSizeId;
+            computed.sizename = realSizeName;
+            computed.size = realSizeName;
+            computed.isjump = true;
+            computed.size_details = list.map((x) => ({ sizename: x.sizename, qty: Number(x.qty || 0) }));
+            computed.uniqueid = Date.now() + maxSno * 17 + Math.floor(Math.random() * 100);
+            computed.IsEditItem = false;
+            newRows.push(computed);
+          }
+          const nextItems = [...existingItems, ...newRows];
+          const nextTotals = computeInvTotals(nextItems, cur.Invoice || {}, allProds);
+          const nextInvoice = {
+            ...(cur.Invoice || {}),
+            Lrinvoiceitems: nextItems,
+            baseamount: nextTotals.amount,
+            discount: nextTotals.discount,
+            taxamount: nextTotals.tax,
+            totalamount: nextTotals.value,
+            noofpieces: nextTotals.buyingqty,
+          };
+          setScope((prev) => ({
+            ...prev,
+            Invoice: nextInvoice,
+            Total: nextTotals,
+            PopupList: [],
+            Created: 0,
+            TotalAmount: 0,
+            sizeInfo: "",
+            ItemDetails: {
+              ...createEmptyInvItem(maxSno + 1),
+              productid: pid,
+              hsncode: prev.ItemDetails?.hsncode,
+              ptaxid: prev.ItemDetails?.ptaxid,
+              taxid: prev.ItemDetails?.taxid,
+              marginpercentage: prev.ItemDetails?.marginpercentage,
+              Details: {
+                ...(prev.ItemDetails?.Details || {}),
+                productid: pid,
+                sizeid: -2,
+              },
+            },
+          }));
+          setActiveDialogId(null);
+          notify(`Applied ${newRows.length} Jump size row(s) (Total Qty: ${newRows.reduce((s, r) => s + Number(r.buyingqty || 0), 0)}).`, "success");
+          continue;
         } else if (controllerName === "LRInvoiceItemsController" && (shortFn === "TryAddItem" || shortFn === "AddItem")) {
           const cur = scopeRef.current;
           const pid = Number(cur.ProductSearch?.ProductID || cur.ItemDetails?.productid || 0);
@@ -5144,6 +5855,24 @@ export const QuantoTemplatePage: React.FC = () => {
             continue;
           }
           const qty = Number(cur.ItemDetails?.buyingqty || 0);
+          const szId = Number(cur.ItemDetails?.Details?.sizeid ?? 0);
+          if (szId === -2 || szId === -3 || szId === -4) {
+            const existingList = Array.isArray(cur.PopupList) ? cur.PopupList : [];
+            const totals = computePopupTotals(existingList);
+            setScope((prev) => ({
+              ...prev,
+              IsJump: szId === -2,
+              isSizeGroup: szId === -4,
+              isView: false,
+              CanClear: true,
+              PopupList: existingList,
+              Created: totals.created,
+              Total: totals.totalQty,
+              TotalAmount: totals.totalAmount,
+            }));
+            setActiveDialogId("MultiSize");
+            continue;
+          }
           if (!qty || qty <= 0) {
             notify("Please enter a valid Qty (> 0).", "error");
             continue;
@@ -5341,7 +6070,7 @@ export const QuantoTemplatePage: React.FC = () => {
           } catch (err: any) {
             notify(err?.message || "Delete failed", "error");
           }
-        } else if (controllerName === "LRInvoiceItemsController" && ["UpdatePOList", "CheckProductEntryKey", "qtyenterkey", "OnCostEnterKey", "focusconditiononenter", "checkMRP", "mrpEnter", "FocusRqty", "FocusFinalPrice", "findLastPrice", "SetFocusByFlow", "SearchSKUDesign", "ValidateNewDesign", "SearchDesign"].includes(shortFn)) {
+        } else if (controllerName === "LRInvoiceItemsController" && ["UpdatePOList", "CheckProductEntryKey", "qtyenterkey", "OnCostEnterKey", "focusconditiononenter", "checkMRP", "mrpEnter", "FocusRqty", "FocusFinalPrice", "SetFocusByFlow", "SearchSKUDesign", "ValidateNewDesign", "SearchDesign"].includes(shortFn)) {
           // Focus / PO helper hooks cleanly handled without noise
         } else if (controllerName === "LRInvoiceItemsController" && shortFn === "SwitchPanel") {
           // Navigation.SetMode toggles ShowSearch cleanly
@@ -5757,7 +6486,7 @@ export const QuantoTemplatePage: React.FC = () => {
             ...createTransportPaymentInit(todayIso),
             Navigation: {
               ...buildNavObject("EDIT", (nm) =>
-                setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => {}), delete: false, print: false } }))
+                setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => { }), delete: false, print: false } }))
               ),
               delete: false,
               print: false,
@@ -5778,7 +6507,7 @@ export const QuantoTemplatePage: React.FC = () => {
               ShowNew: !nextSearch,
               Navigation: {
                 ...buildNavObject(nextSearch ? "SEARCH" : "EDIT", (nm) =>
-                  setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => {}), delete: false, print: false } }))
+                  setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => { }), delete: false, print: false } }))
                 ),
                 delete: false,
                 print: false,
@@ -5923,7 +6652,7 @@ export const QuantoTemplatePage: React.FC = () => {
                 ShowNew: true,
                 Navigation: {
                   ...buildNavObject("EDIT", (nm) =>
-                    setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => {}), delete: false, print: false } }))
+                    setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => { }), delete: false, print: false } }))
                   ),
                   delete: false,
                   print: false,
@@ -5944,7 +6673,7 @@ export const QuantoTemplatePage: React.FC = () => {
           setScope((prev) => ({
             ...prev,
             ...createCustomerPaymentInit(todayIso),
-            Navigation: { ...buildNavObject("EDIT", () => {}), delete: false, print: false },
+            Navigation: { ...buildNavObject("EDIT", () => { }), delete: false, print: false },
           }));
           continue;
         } else if (controllerName === "CustomerPaymentController" && shortFn === "SwitchPanel") {
@@ -5961,7 +6690,7 @@ export const QuantoTemplatePage: React.FC = () => {
               ShowNew: !nextSearch,
               Navigation: {
                 ...buildNavObject(nextSearch ? "SEARCH" : "EDIT", (nm) =>
-                  setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => {}), delete: false, print: false } }))
+                  setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => { }), delete: false, print: false } }))
                 ),
                 delete: false,
                 print: false,
@@ -6072,10 +6801,10 @@ export const QuantoTemplatePage: React.FC = () => {
               },
               CustomerPayment: isBillBased
                 ? {
-                    ...(prev.CustomerPayment || {}),
-                    collectedat: 1,
-                    paymentinfo: { ...(prev.CustomerPayment?.paymentinfo || {}), paidamount: totals.TotalPending, paymentmode: 2 },
-                  }
+                  ...(prev.CustomerPayment || {}),
+                  collectedat: 1,
+                  paymentinfo: { ...(prev.CustomerPayment?.paymentinfo || {}), paidamount: totals.TotalPending, paymentmode: 2 },
+                }
                 : prev.CustomerPayment,
               ...totals,
             }));
@@ -6212,7 +6941,7 @@ export const QuantoTemplatePage: React.FC = () => {
                 ShowSearch: false,
                 ShowNew: true,
                 ...totals,
-                Navigation: { ...buildNavObject("EDIT", () => {}), delete: false, print: false },
+                Navigation: { ...buildNavObject("EDIT", () => { }), delete: false, print: false },
               }));
               notify(`Loaded collection receipt ${loaded.receiptno || ""}`, "info");
             } catch (err: any) {
@@ -6273,7 +7002,7 @@ export const QuantoTemplatePage: React.FC = () => {
               adjustmentlist: lists.adjustmentlist,
               ledgeritemlist: lists.ledgeritemlist,
               salespurchaseledgers: lists.salespurchaseledgers,
-              Navigation: buildNavObject("EDIT", () => {}),
+              Navigation: buildNavObject("EDIT", () => { }),
             };
           });
           continue;
@@ -6284,7 +7013,7 @@ export const QuantoTemplatePage: React.FC = () => {
             ShowSearch: Boolean(prev.ShowNew),
             ShowPrint: false,
             SearchCondition: { ...(prev.SearchCondition || {}), id: 0 },
-            Navigation: buildNavObject(prev.ShowNew ? "SEARCH" : "EDIT", () => {}),
+            Navigation: buildNavObject(prev.ShowNew ? "SEARCH" : "EDIT", () => { }),
           }));
           continue;
         } else if (controllerName === "VoucherController" && shortFn === "VoucherTypeChanged") {
@@ -6537,7 +7266,7 @@ export const QuantoTemplatePage: React.FC = () => {
                   adjustmentlist: lists.adjustmentlist,
                   ledgeritemlist: lists.ledgeritemlist,
                   salespurchaseledgers: lists.salespurchaseledgers,
-                  Navigation: buildNavObject("EDIT", () => {}),
+                  Navigation: buildNavObject("EDIT", () => { }),
                 }));
                 notify(`Loaded voucher ${loaded.voucherno || ""}`, "info");
               }
@@ -7075,23 +7804,45 @@ export const QuantoTemplatePage: React.FC = () => {
                 securitytoken: "String content",
               });
               if (saved && saved.id > 0) {
-                notify("Company Saved Successfully.!", "info");
+                refCache.clear();
+                clearDraftForRoute(activeRouteRef.current);
+                let freshCompanyRows: any[] | null = null;
+                try {
+                  const resList = await apiClient.quantoService("CompanyService", "Search", cur.SearchCondition || {});
+                  if (Array.isArray(resList)) freshCompanyRows = resList;
+                } catch {
+                  freshCompanyRows = null;
+                }
+                const wasEditComp = Number(comp.id || 0) > 0;
+                const matchedFresh = freshCompanyRows?.find((v: any) => String(v.id) === String(saved.id));
+                const styledSaved = {
+                  ...(matchedFresh || saved),
+                  style: { "background-color": "lightgrey", color: "orangered" },
+                };
+                markCleanOnNextRenderRef.current = true;
+                notify("Company Saved Successfully.!", "success");
                 setScope((prev) => {
-                  const prevRows = Array.isArray(prev.SearchResult) ? [...prev.SearchResult] : [];
-                  const styledSaved = {
-                    ...saved,
-                    style: { "background-color": "lightgrey", color: "orangered" },
-                  };
-                  const existingIdx = prevRows.findIndex((v: any) => String(v.id) === String(saved.id));
-                  if (existingIdx >= 0) prevRows[existingIdx] = styledSaved;
-                  else prevRows.push(styledSaved);
+                  const prevRows = freshCompanyRows
+                    ? freshCompanyRows.map((v: any) =>
+                      String(v.id) === String(saved.id) ? styledSaved : v
+                    )
+                    : Array.isArray(prev.SearchResult)
+                      ? [...prev.SearchResult]
+                      : [];
+                  if (!freshCompanyRows) {
+                    const existingIdx = prevRows.findIndex((v: any) => String(v.id) === String(saved.id));
+                    if (existingIdx >= 0) prevRows[existingIdx] = styledSaved;
+                    else prevRows.push(styledSaved);
+                  }
                   return {
                     ...prev,
                     ErrorMessage: "",
-                    Company: styledSaved,
+                    Company: wasEditComp ? styledSaved : { id: 0, name: "", code: "" },
                     SearchResult: prevRows,
+                    List: prevRows,
                   };
                 });
+                void syncFromApi?.();
               } else {
                 const errMsg = saved?.ErrorMessage || "Failed to save configuration";
                 setScope((prev) => ({ ...prev, ErrorMessage: errMsg }));
@@ -7313,10 +8064,10 @@ export const QuantoTemplatePage: React.FC = () => {
                 ShowNew: shortFn === "SwitchPanel" ? false : prev.ShowNew,
                 ...(shortFn === "SwitchPanel"
                   ? {
-                      Navigation: buildNavObject("SEARCH", (nm) =>
-                        setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT" }))
-                      ),
-                    }
+                    Navigation: buildNavObject("SEARCH", (nm) =>
+                      setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT" }))
+                    ),
+                  }
                   : {}),
               }));
             } catch (err: any) {
@@ -7628,9 +8379,9 @@ export const QuantoTemplatePage: React.FC = () => {
             setActiveTabMap,
             buildNavObject,
             () => {
-              refCache.delete("SUPPLIER");
-              refCache.delete("SUPPLIERCOMPANY");
-              refCache.delete("SUPPLIERWITHCITY");
+              refCache.clear();
+              clearDraftForRoute(activeRouteRef.current);
+              void syncFromApi?.();
             },
             (id) => setActiveDialogId(id),
             () => setActiveDialogId(null)
@@ -7653,6 +8404,8 @@ export const QuantoTemplatePage: React.FC = () => {
             (attrType) => {
               if (attrType) refCache.delete(attrType.toUpperCase());
               else refCache.clear();
+              clearDraftForRoute(activeRouteRef.current);
+              void syncFromApi?.();
             }
           );
           if (handled) continue;
@@ -7680,7 +8433,9 @@ export const QuantoTemplatePage: React.FC = () => {
             scopeRef.current,
             setScope,
             notify,
-            setGridLoading
+            setGridLoading,
+            selectedGridRows,
+            (id) => setActiveDialogId(id)
           );
           if (handled) continue;
         } else if (ANALYTICAL_CONTROLLER_NAMES.has(controllerName)) {
@@ -8375,16 +9130,32 @@ export const QuantoTemplatePage: React.FC = () => {
             continue;
           }
           const isMulti = shortFn === "GenarateBarcodeMultiple";
-          const targetItem = args[0] || cur.currentitem;
-          if (!isMulti && !targetItem) {
-            notify("Select a row to generate barcode.", "info");
+          const checkedRows = selectedGridRows.length > 0 ? selectedGridRows : [];
+          const singleArg = args[0];
+          const targetItems = isMulti
+            ? inv.Lrinvoiceitems || []
+            : checkedRows.length > 0
+              ? checkedRows
+              : singleArg
+                ? [singleArg]
+                : cur.currentitem
+                  ? [cur.currentitem]
+                  : [];
+          if (targetItems.length === 0) {
+            notify("Please select at least one product row to generate barcodes.", "info");
             continue;
           }
+          const targetItem = targetItems[0] || null;
           try {
             const genRes: any = await apiClient.quantoService(
               "StockService",
               isMulti ? "GenarateBarcodeMultiple" : "GenarateBarcode",
-              { invoiceid: inv.id, Item: targetItem, Items: inv.Lrinvoiceitems || [] }
+              {
+                invoiceid: inv.id,
+                selected_only: !isMulti,
+                Item: targetItem,
+                Items: targetItems,
+              }
             );
             const resInv = genRes?.Invoice || inv;
             const norm = normalizeBarcodeInvoice(resInv, cur.SupplierCompany || cur.Suppliers || [], cur.BuyingCompany || []);
@@ -8399,20 +9170,36 @@ export const QuantoTemplatePage: React.FC = () => {
               !isMulti && targetItem
                 ? norm.Lrinvoiceitems.find((x: any) => String(x.uniqueid ?? x.sno ?? x.id) === String(targetItem.uniqueid ?? targetItem.sno ?? targetItem.id)) || cur.currentitem
                 : cur.currentitem;
+            const selCount = Number(genRes?.selected ?? targetItems.length);
+            const genCount = Number(genRes?.generated || 0);
+            const skipCount = Number(genRes?.skipped || 0);
+            const failList: any[] = Array.isArray(genRes?.failed_rows) ? genRes.failed_rows : [];
+            const failCount = Number(genRes?.failed ?? failList.length);
+            const allocatedList: string[] = Array.isArray(genRes?.allocated_barcodes) ? genRes.allocated_barcodes : [];
+            const bcSummary = allocatedList.length > 0 ? ` (${allocatedList.slice(0, 5).join(", ")}${allocatedList.length > 5 ? "…" : ""})` : "";
+            const statusMsg =
+              failCount > 0
+                ? `Selected: ${selCount} | Generated: ${genCount} | Failed: ${failCount}`
+                : isMulti
+                  ? `Generated barcodes for ${genCount} pending item(s)`
+                  : `Selected: ${selCount} | Generated: ${genCount}${skipCount > 0 ? ` | Already had barcode: ${skipCount}` : ""}`;
             setScope((prev) => ({
               ...prev,
               Invoice: norm,
               currentitem: nextCurr,
               totalqty: norm.noofpieces,
               totalsalableqty: norm.generatedpieces,
-              message: `Generated ${genRes?.generated || 0} barcode(s)`,
+              message: statusMsg,
             }));
-            notify(
-              isMulti
-                ? `Generated barcodes for ${genRes?.generated || 0} pending item(s)`
-                : `Generated barcode ${nextCurr?.barcode || ""}`,
-              "success"
-            );
+            if (failCount > 0) {
+              const failDetail = failList
+                .slice(0, 3)
+                .map((f: any) => `Row #${f.sno || "?"} (${f.productname || "Item"}): ${f.reason}`)
+                .join("; ");
+              notify(`${statusMsg}${bcSummary}. ${failDetail}`, genCount > 0 ? "info" : "error");
+            } else {
+              notify(`${statusMsg}${bcSummary}`, genCount > 0 ? "success" : "info");
+            }
           } catch (err: any) {
             notify(err?.message || "Barcode generation failed", "error");
           }
@@ -8438,6 +9225,12 @@ export const QuantoTemplatePage: React.FC = () => {
               Items: itemsToAct,
             });
             const norm = normalizeBarcodeInvoice(actRes?.Invoice || inv, cur.SupplierCompany || cur.Suppliers || [], cur.BuyingCompany || []);
+            const allBarcodesDone =
+              Array.isArray(norm.Lrinvoiceitems) &&
+              norm.Lrinvoiceitems.length > 0 &&
+              norm.Lrinvoiceitems.every((li: any) => String(li.barcode || "").trim().length > 0);
+            refCache.clear();
+            clearDraftForRoute(activeRouteRef.current);
             setScope((prev) => ({
               ...prev,
               Invoice: norm,
@@ -8448,7 +9241,19 @@ export const QuantoTemplatePage: React.FC = () => {
                   ? norm.Lrinvoiceitems.find((x: any) => String(x.id) === String(cur.currentitem.id)) || null
                   : null,
             }));
-            notify(`${shortFn} saved to SQLite.`, "success");
+            if (shortFn === "SaveMultiple" && allBarcodesDone) {
+              const wfReset = await resetTransportWorkflowState();
+              if (wfReset) setWorkflowState(wfReset);
+              clientRequestIdRef.current = makeClientRequestId("lrwf");
+              clearDraftForRoute("/lrentry");
+              clearDraftForRoute("/invoice");
+              clearDraftForRoute("/lrinvoiceitems");
+              clearDraftForRoute("/barcode");
+              void syncFromApi?.();
+              notify("All barcodes saved! Transport Entry is refreshed for the next entry.", "success");
+            } else {
+              notify(`${shortFn} saved to SQLite.`, "success");
+            }
           } catch (err: any) {
             notify(err?.message || "Operation failed", "error");
           }
@@ -9259,6 +10064,50 @@ export const QuantoTemplatePage: React.FC = () => {
           const fu = document.querySelector<HTMLInputElement>(selector);
           if (fu) fu.click();
           else notify("Use Upload to attach an image file", "info");
+        } else if (controllerName === "ItemSearchController" && shortFn === "ItemHistory") {
+          const cur = scopeRef.current;
+          const bc = String(cur.SearchCondition?.barcode || "").trim();
+          if (!bc) {
+            notify("Please enter a Barcode to search.", "error");
+            continue;
+          }
+          setGridLoading(true);
+          try {
+            const res: any = await apiClient.quantoService("WarehouseReportService", "ItemHistory", {
+              Item: { ...(cur.SearchCondition || {}), barcode: bc },
+            });
+            if (!res || res.found === false) {
+              setScope((prev) => ({ ...prev, result: null }));
+              notify(res?.message || `No records found for barcode "${bc}".`, "info");
+            } else {
+              setScope((prev) => ({ ...prev, result: res }));
+              notify(
+                `Loaded ${res.stock?.barcode} (${res.stock?.productname || "Product"}) — Current Stock: ${res.stock?.current_stock ?? res.stock?.qty ?? 0}`,
+                "success"
+              );
+            }
+          } catch (err: any) {
+            setScope((prev) => ({ ...prev, result: null }));
+            notify(err?.message || "Item Locator search failed.", "error");
+          } finally {
+            setGridLoading(false);
+          }
+          continue;
+        } else if (controllerName === "ItemSearchController" && shortFn === "Moveto") {
+          const dest = String(args[0] || "").toLowerCase();
+          if (dest === "invoice") navigate("/Invoice");
+          else if (dest === "product") navigate("/Product");
+          else if (dest === "barcode") navigate("/barcode");
+          continue;
+        } else if (controllerName === "ItemSearchController" && shortFn === "GetTransferHistory") {
+          const cur = scopeRef.current;
+          const hist = Array.isArray(cur.result?.stock_history) ? cur.result.stock_history : [];
+          setScope((prev) => ({
+            ...prev,
+            result: prev.result ? { ...prev.result, transferHistories: hist } : prev.result,
+          }));
+          notify(`Loaded ${hist.length} stock movement record(s).`, "info");
+          continue;
         } else if (controllerName === "CourierController" && shortFn === "SwitchPanel") {
           // Handled alongside Navigation.SetMode
         } else if (["Save", "SaveOnly", "SaveAndNext", "ValidateReturnAndSave"].includes(shortFn) || (shortFn === "Selected" && activeDialogId === null)) {
@@ -9538,6 +10387,8 @@ export const QuantoTemplatePage: React.FC = () => {
               const itemsPayload = curScope.BillItems.filter((x: any) => x.productId).map((x: any) => ({
                 product_id: Number(x.productId),
                 quantity: Number(x.qty || 1),
+                barcode: x.barcode || x.displaycode || undefined,
+                unit_price: Number(x.etprice || x.price || 0) || undefined,
               }));
               if (itemsPayload.length > 0 && apiConnected) {
                 const inv = await apiClient.createInvoice({
@@ -9545,6 +10396,7 @@ export const QuantoTemplatePage: React.FC = () => {
                   items: itemsPayload,
                   discount: Number(curScope.CurrentBill?.discount || 0),
                   payment_mode: String(curScope.CurrentBill?.paymentmode || "upi").toLowerCase() as any,
+                  allow_negative_stock: true,
                 });
                 await syncFromApi();
                 setScope((prev) => ({
@@ -9696,6 +10548,9 @@ export const QuantoTemplatePage: React.FC = () => {
                   // ignore
                 }
                 const maxSno = nextItems.reduce((m: number, r: any) => Math.max(m, Number(r.sno || 0)), 0);
+                markCleanOnNextRenderRef.current = true;
+                refCache.clear();
+                clearDraftForRoute(activeRouteRef.current);
                 setScope((prev) => ({
                   ...prev,
                   Invoice: { ...savedInv, statusid: 2, Lrinvoiceitems: nextItems },
@@ -9704,6 +10559,7 @@ export const QuantoTemplatePage: React.FC = () => {
                   SearchResult: nextRows,
                   List: nextRows,
                 }));
+                void syncFromApi?.();
                 if (saveRes?.workflow) {
                   publishTransportWorkflow(saveRes.workflow);
                   setWorkflowState(saveRes.workflow);
@@ -9788,12 +10644,32 @@ export const QuantoTemplatePage: React.FC = () => {
                   curScope.SupplierCompany || curScope.Suppliers || [],
                   curScope.BuyingCompany || []
                 );
+                const allBarcodesDone =
+                  Array.isArray(norm.Lrinvoiceitems) &&
+                  norm.Lrinvoiceitems.length > 0 &&
+                  norm.Lrinvoiceitems.every((li: any) => String(li.barcode || "").trim().length > 0);
+                refCache.clear();
+                clearDraftForRoute(activeRouteRef.current);
                 setScope((prev) => ({
                   ...prev,
                   Invoice: norm,
+                  totalqty: norm.noofpieces,
+                  totalsalableqty: norm.generatedpieces,
                   currentitem: norm.Lrinvoiceitems.find((x: any) => String(x.id) === String(itemToSave.id)) || itemToSave,
                 }));
-                notify("Barcode item saved to SQLite.", "success");
+                if (allBarcodesDone) {
+                  const wfReset = await resetTransportWorkflowState();
+                  if (wfReset) setWorkflowState(wfReset);
+                  clientRequestIdRef.current = makeClientRequestId("lrwf");
+                  clearDraftForRoute("/lrentry");
+                  clearDraftForRoute("/invoice");
+                  clearDraftForRoute("/lrinvoiceitems");
+                  clearDraftForRoute("/barcode");
+                  void syncFromApi?.();
+                  notify("Barcode saved! All items complete — Transport Entry is refreshed for the next entry.", "success");
+                } else {
+                  notify("Barcode item saved to SQLite.", "success");
+                }
               } catch (err: any) {
                 notify(err?.message || "Save failed", "error");
               }
@@ -10020,14 +10896,14 @@ export const QuantoTemplatePage: React.FC = () => {
                 bankcheques: isMulti
                   ? tp.bankcheques || []
                   : [{
-                      bankid: Number(tp.bankid || 0),
-                      chequedate: tp.chequedate || tp.paymentdate,
-                      chequeno: tp.referencedetail || "",
-                      amount: paidVal,
-                      sourcetype: "TPMT",
-                      companyid: Number(tp.companyid),
-                      accountname: trObj?.name || "",
-                    }],
+                    bankid: Number(tp.bankid || 0),
+                    chequedate: tp.chequedate || tp.paymentdate,
+                    chequeno: tp.referencedetail || "",
+                    amount: paidVal,
+                    sourcetype: "TPMT",
+                    companyid: Number(tp.companyid),
+                    accountname: trObj?.name || "",
+                  }],
               };
               try {
                 const res: any = await apiClient.quantoService("TransportpaymentService", "Save", { Item: saveItem });
@@ -10038,7 +10914,7 @@ export const QuantoTemplatePage: React.FC = () => {
                   ...createTransportPaymentInit(todayIso),
                   Navigation: {
                     ...buildNavObject("EDIT", (nm) =>
-                      setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => {}), delete: false, print: false } }))
+                      setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT", Navigation: { ...buildNavObject(nm, () => { }), delete: false, print: false } }))
                     ),
                     delete: false,
                     print: false,
@@ -10109,7 +10985,7 @@ export const QuantoTemplatePage: React.FC = () => {
                   ...createCustomerPaymentInit(todayIso),
                   LastPaymentID: savedId,
                   LastPaymentNo: receiptNo,
-                  Navigation: { ...buildNavObject("EDIT", () => {}), delete: false, print: false },
+                  Navigation: { ...buildNavObject("EDIT", () => { }), delete: false, print: false },
                 }));
                 notify(`Successfully saved receipt ${receiptNo}`, "success");
               } catch (err: any) {
@@ -10202,13 +11078,13 @@ export const QuantoTemplatePage: React.FC = () => {
                 const freshList = await apiClient.quantoService("VoucherService", "Search", { Item: curScope.SearchCondition || {} });
                 const nextSearchRows = Array.isArray(freshList)
                   ? buildVoucherSearchRows(
-                      freshList,
-                      curScope.allledgerlist || [],
-                      curScope.PurchaseType || [],
-                      curScope.Location || [],
-                      curScope.refvouchertypelist || [],
-                      curScope.ExpandedVoucherIds || {}
-                    )
+                    freshList,
+                    curScope.allledgerlist || [],
+                    curScope.PurchaseType || [],
+                    curScope.Location || [],
+                    curScope.refvouchertypelist || [],
+                    curScope.ExpandedVoucherIds || {}
+                  )
                   : [];
                 setScope((prev) => ({
                   ...prev,
@@ -10378,161 +11254,203 @@ export const QuantoTemplatePage: React.FC = () => {
                 payload.tinanddate = agGstCheck.normalized;
               }
             }
-            const isLrWorkflowSave = controllerName === "LREntryController" || controllerName === "InvoiceController";
-            if (isLrWorkflowSave) {
-              setScope((prev) => ({ ...prev, SaveRequest: true }));
+            if (curScope.SaveRequest) {
+              notify("Save already in progress. Please wait...", "info");
+              continue;
             }
+            const wasEditingExisting = Boolean(
+              payload.id !== undefined &&
+              payload.id !== null &&
+              payload.id !== "" &&
+              Number(payload.id) > 0
+            );
+            setScope((prev) => ({ ...prev, SaveRequest: true }));
             try {
-            const res: any = await apiClient.quantoService(serviceName, "Save", { Item: payload });
-            const savedRow = res?.Item || (res && res.id ? res : { ...payload, id: Date.now() });
-            if (controllerName === "CourierController") {
-              const freshRows = await apiClient.quantoService("CourierService", "Search", {});
-              const nextRows = Array.isArray(freshRows) ? freshRows : [];
-              const hydratedCourier = {
-                ...savedRow,
-                receivedon: toInputDate(savedRow.receivedon),
-                senton: toInputDate(savedRow.senton),
-                poddate: toInputDate(savedRow.poddate),
-              };
-              setScope((prev) => ({
-                ...prev,
-                Courier: hydratedCourier,
-                SearchResult: nextRows,
-                List: nextRows,
-              }));
-              notify(`Courier ${savedRow.entryno || ""} saved to SQLite`, "success");
-              continue;
-            }
-            if (controllerName === "LREntryController") {
-              clientRequestIdRef.current = makeClientRequestId("lrwf");
-              const freshRows = await apiClient.quantoService("LrentryService", "Search", {});
-              const nextRows = Array.isArray(freshRows) ? freshRows : [];
-              const hydratedLR = {
-                ...savedRow,
-                lrentrydate: toInputDate(savedRow.lrentrydate),
-                lrdate: toInputDate(savedRow.lrdate),
-                receiveddate: toInputDate(savedRow.receiveddate),
-                invoicedate: toInputDate(savedRow.invoicedate),
-                duedate: toInputDate(savedRow.duedate),
-                slipdate: toInputDate(savedRow.slipdate),
-                attachment: Array.isArray(savedRow.attachment) ? savedRow.attachment : [],
-              };
-              markCleanOnNextRenderRef.current = true;
-              setScope((prev) => ({
-                ...prev,
-                SaveRequest: false,
-                LREntry: hydratedLR,
-                Slide: { title: "", image: "", filename: "", pendingFiles: [], editingIndex: -1 },
-                SlideFormError: "",
-                LastEntryNo: savedRow.lrentryno || prev.LastEntryNo,
-                LastEntryBundles: savedRow.noofbundels || prev.LastEntryBundles,
-                SearchResult: nextRows,
-                List: nextRows,
-              }));
-              if (res?.workflow) {
-                publishTransportWorkflow(res.workflow);
-                setWorkflowState(res.workflow);
-              } else {
-                const wfUpd = await refreshTransportWorkflow(1, savedRow.id);
-                if (wfUpd) setWorkflowState(wfUpd);
+              const res: any = await apiClient.quantoService(serviceName, "Save", { Item: payload });
+              if (res && res.success === false) {
+                notify(res.ErrorMessage || res.message || "Save failed", "error");
+                continue;
               }
-              notify(`Transport Entry ${savedRow.lrentryno || ""} saved to SQLite`, "success");
-              if (shortFn === "SaveAndNext") {
-                navigate("/Invoice");
+              const savedRow = res?.Item || (res && res.id ? res : { ...payload, id: Date.now() });
+              refCache.clear();
+              clearDraftForRoute(activeRouteRef.current);
+              if (controllerName === "CourierController") {
+                const freshRows = await apiClient.quantoService("CourierService", "Search", {});
+                const nextRows = Array.isArray(freshRows) ? freshRows : [];
+                const hydratedCourier = {
+                  ...savedRow,
+                  receivedon: toInputDate(savedRow.receivedon),
+                  senton: toInputDate(savedRow.senton),
+                  poddate: toInputDate(savedRow.poddate),
+                };
+                markCleanOnNextRenderRef.current = true;
+                setScope((prev) => ({
+                  ...prev,
+                  Courier: wasEditingExisting ? hydratedCourier : {},
+                  SearchResult: nextRows,
+                  List: nextRows,
+                }));
+                void syncFromApi?.();
+                notify(`Courier ${savedRow.entryno || ""} saved to SQLite`, "success");
+                continue;
               }
-              continue;
-            }
-            if (controllerName === "InvoiceController") {
-              clientRequestIdRef.current = makeClientRequestId("invwf");
-              const freshRows = await apiClient.quantoService("LrinvoiceService", "Search", {});
-              const nextRows = Array.isArray(freshRows) ? freshRows : [];
-              const isSaveNext = args[0] === true || shortFn === "SaveAndNext";
-              const nextInvProducts = Array.isArray(savedRow.Lrinvoiceitems)
-                ? savedRow.Lrinvoiceitems
-                : Array.isArray(curScope.Invoice?.Lrinvoiceitems)
-                  ? curScope.Invoice.Lrinvoiceitems
-                  : [];
-              const nextInvHist = Array.isArray(savedRow.Items) ? savedRow.Items : [];
-              const nextInvoiceItem = {
-                ...savedRow,
-                entrydate: toInputDate(savedRow.entrydate),
-                invoicedate: toInputDate(savedRow.invoicedate),
-                Lrinvoicetaxitems: Array.isArray(savedRow.Lrinvoicetaxitems) ? savedRow.Lrinvoicetaxitems : [],
-                Lrinvoiceitems: nextInvProducts,
-              };
-              markCleanOnNextRenderRef.current = true;
-              setScope((prev) => ({
-                ...prev,
-                SaveRequest: false,
-                InvoiceItem: nextInvoiceItem,
-                Invoice: {
-                  ...(prev.Invoice || {}),
-                  id: savedRow.id || prev.Invoice?.id || 0,
-                  lrid: savedRow.lrid || prev.Invoice?.lrid || 0,
-                  lrentryno: savedRow.lrentryno || prev.Invoice?.lrentryno || "",
-                  lrno: savedRow.lrno || prev.Invoice?.lrno || "",
-                  lrnoInfo: savedRow.lrnoInfo || savedRow.lrno || prev.Invoice?.lrnoInfo || "",
-                  lrexpense: savedRow.lrexpense ?? prev.Invoice?.lrexpense ?? 0,
-                  status: 202,
-                  Items: nextInvHist.length > 0 ? nextInvHist : (prev.Invoice?.Items || []),
+              if (controllerName === "LREntryController") {
+                clientRequestIdRef.current = makeClientRequestId("lrwf");
+                const freshRows = await apiClient.quantoService("LrentryService", "Search", {});
+                const nextRows = Array.isArray(freshRows) ? freshRows : [];
+                const hydratedLR = {
+                  ...savedRow,
+                  lrentrydate: toInputDate(savedRow.lrentrydate),
+                  lrdate: toInputDate(savedRow.lrdate),
+                  receiveddate: toInputDate(savedRow.receiveddate),
+                  invoicedate: toInputDate(savedRow.invoicedate),
+                  duedate: toInputDate(savedRow.duedate),
+                  slipdate: toInputDate(savedRow.slipdate),
+                  attachment: Array.isArray(savedRow.attachment) ? savedRow.attachment : [],
+                };
+                markCleanOnNextRenderRef.current = true;
+                setScope((prev) => ({
+                  ...prev,
+                  SaveRequest: false,
+                  LREntry: hydratedLR,
+                  Slide: { title: "", image: "", filename: "", pendingFiles: [], editingIndex: -1 },
+                  SlideFormError: "",
+                  LastEntryNo: savedRow.lrentryno || prev.LastEntryNo,
+                  LastEntryBundles: savedRow.noofbundels || prev.LastEntryBundles,
+                  SearchResult: nextRows,
+                  List: nextRows,
+                }));
+                if (res?.workflow) {
+                  publishTransportWorkflow(res.workflow);
+                  setWorkflowState(res.workflow);
+                } else {
+                  const wfUpd = await refreshTransportWorkflow(1, savedRow.id);
+                  if (wfUpd) setWorkflowState(wfUpd);
+                }
+                notify(`Transport Entry ${savedRow.lrentryno || ""} saved to SQLite`, "success");
+                if (shortFn === "SaveAndNext") {
+                  navigate("/Invoice");
+                }
+                continue;
+              }
+              if (controllerName === "InvoiceController") {
+                clientRequestIdRef.current = makeClientRequestId("invwf");
+                const freshRows = await apiClient.quantoService("LrinvoiceService", "Search", {});
+                const nextRows = Array.isArray(freshRows) ? freshRows : [];
+                const isSaveNext = args[0] === true || shortFn === "SaveAndNext";
+                const nextInvProducts = Array.isArray(savedRow.Lrinvoiceitems)
+                  ? savedRow.Lrinvoiceitems
+                  : Array.isArray(curScope.Invoice?.Lrinvoiceitems)
+                    ? curScope.Invoice.Lrinvoiceitems
+                    : [];
+                const nextInvHist = Array.isArray(savedRow.Items) ? savedRow.Items : [];
+                const nextInvoiceItem = {
+                  ...savedRow,
+                  entrydate: toInputDate(savedRow.entrydate),
+                  invoicedate: toInputDate(savedRow.invoicedate),
+                  Lrinvoicetaxitems: Array.isArray(savedRow.Lrinvoicetaxitems) ? savedRow.Lrinvoicetaxitems : [],
                   Lrinvoiceitems: nextInvProducts,
-                },
-                SearchResult: nextRows,
-                List: nextRows,
-              }));
-              if (res?.workflow) {
-                publishTransportWorkflow(res.workflow);
-                setWorkflowState(res.workflow);
-              } else {
-                const wfUpd = await refreshTransportWorkflow(2, savedRow.lrid, savedRow.id);
-                if (wfUpd) setWorkflowState(wfUpd);
+                };
+                markCleanOnNextRenderRef.current = true;
+                setScope((prev) => ({
+                  ...prev,
+                  SaveRequest: false,
+                  InvoiceItem: nextInvoiceItem,
+                  Invoice: {
+                    ...(prev.Invoice || {}),
+                    id: savedRow.id || prev.Invoice?.id || 0,
+                    lrid: savedRow.lrid || prev.Invoice?.lrid || 0,
+                    lrentryno: savedRow.lrentryno || prev.Invoice?.lrentryno || "",
+                    lrno: savedRow.lrno || prev.Invoice?.lrno || "",
+                    lrnoInfo: savedRow.lrnoInfo || savedRow.lrno || prev.Invoice?.lrnoInfo || "",
+                    lrexpense: savedRow.lrexpense ?? prev.Invoice?.lrexpense ?? 0,
+                    status: 202,
+                    Items: nextInvHist.length > 0 ? nextInvHist : (prev.Invoice?.Items || []),
+                    Lrinvoiceitems: nextInvProducts,
+                  },
+                  SearchResult: nextRows,
+                  List: nextRows,
+                }));
+                if (res?.workflow) {
+                  publishTransportWorkflow(res.workflow);
+                  setWorkflowState(res.workflow);
+                } else {
+                  const wfUpd = await refreshTransportWorkflow(2, savedRow.lrid, savedRow.id);
+                  if (wfUpd) setWorkflowState(wfUpd);
+                }
+                notify(`Invoice ${savedRow.invoiceentryno || savedRow.invoiceno || ""} saved to SQLite`, "success");
+                if (isSaveNext) {
+                  navigate("/LRInvoiceItems");
+                }
+                continue;
               }
-              notify(`Invoice ${savedRow.invoiceentryno || savedRow.invoiceno || ""} saved to SQLite`, "success");
-              if (isSaveNext) {
-                navigate("/LRInvoiceItems");
+              if (controllerName === "NumberConfigurationController") {
+                const wasEditingExisting = Boolean(payload.id && Number(payload.id) > 0);
+                const freshRows = await apiClient.quantoService("AutonumberService", "Search", scopeRef.current.SearchCondition || {});
+                const nextRows = Array.isArray(freshRows) ? freshRows : [];
+                markCleanOnNextRenderRef.current = true;
+                setScope((prev) => ({
+                  ...prev,
+                  AutoNumber: createEmptyAutoNumberEntity(),
+                  Location: wasEditingExisting ? (prev.AllLocations || []) : [],
+                  Floors: [],
+                  ShowSearch: wasEditingExisting,
+                  ShowNew: !wasEditingExisting,
+                  Navigation: buildNavObject(wasEditingExisting ? "SEARCH" : "EDIT", (nm) =>
+                    setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT" }))
+                  ),
+                  SearchResult: nextRows,
+                  List: nextRows,
+                  ErrorMessage: "Number Configuration Saved Successfully.!",
+                }));
+                notify("Number Configuration Saved Successfully.!", "success");
+                continue;
               }
-              continue;
-            }
-            if (controllerName === "NumberConfigurationController") {
-              const wasEditingExisting = Boolean(payload.id && Number(payload.id) > 0);
-              const freshRows = await apiClient.quantoService("AutonumberService", "Search", scopeRef.current.SearchCondition || {});
-              const nextRows = Array.isArray(freshRows) ? freshRows : [];
+              let freshRows: any[] | null = null;
+              try {
+                const searchRes = await apiClient.quantoService(
+                  serviceName,
+                  "Search",
+                  curScope.SearchCondition || {}
+                );
+                if (Array.isArray(searchRes)) {
+                  freshRows = searchRes;
+                } else if (searchRes && Array.isArray((searchRes as any).data)) {
+                  freshRows = (searchRes as any).data;
+                }
+              } catch {
+                freshRows = null;
+              }
+              const persistedRow =
+                (freshRows &&
+                  savedRow?.id !== undefined &&
+                  freshRows.find((r: any) => String(r.id) === String(savedRow.id))) ||
+                savedRow;
               markCleanOnNextRenderRef.current = true;
-              setScope((prev) => ({
-                ...prev,
-                AutoNumber: createEmptyAutoNumberEntity(),
-                Location: wasEditingExisting ? (prev.AllLocations || []) : [],
-                Floors: [],
-                ShowSearch: wasEditingExisting,
-                ShowNew: !wasEditingExisting,
-                Navigation: buildNavObject(wasEditingExisting ? "SEARCH" : "EDIT", (nm) =>
-                  setScope((p2) => ({ ...p2, ShowSearch: nm === "SEARCH", ShowNew: nm === "EDIT" }))
-                ),
-                SearchResult: nextRows,
-                List: nextRows,
-                ErrorMessage: "Number Configuration Saved Successfully.!",
-              }));
-              notify("Number Configuration Saved Successfully.!", "success");
-              continue;
-            }
-            markCleanOnNextRenderRef.current = true;
-            setScope((prev) => {
-              const existing: any[] = Array.isArray(prev.SearchResult) ? [...prev.SearchResult] : [];
-              const idx = existing.findIndex((r) => r.id && r.id === savedRow.id);
-              if (idx >= 0) existing[idx] = savedRow;
-              else existing.unshift(savedRow);
-              return {
-                ...prev,
-                [entityName]: shortFn === "SaveAndNext" ? {} : savedRow,
-                SearchResult: existing,
-                List: existing,
-              };
-            });
-            notify(`Saved to ${serviceName} (SQLite)`, "success");
+              setScope((prev) => {
+                const nextRows = freshRows
+                  ? freshRows
+                  : (() => {
+                    const existing: any[] = Array.isArray(prev.SearchResult) ? [...prev.SearchResult] : [];
+                    const idx = existing.findIndex((r) => r.id && String(r.id) === String(persistedRow.id));
+                    if (idx >= 0) existing[idx] = persistedRow;
+                    else existing.unshift(persistedRow);
+                    return existing;
+                  })();
+                return {
+                  ...prev,
+                  [entityName]:
+                    shortFn === "SaveAndNext" || !wasEditingExisting
+                      ? {}
+                      : persistedRow,
+                  SearchResult: nextRows,
+                  List: nextRows,
+                };
+              });
+              void syncFromApi?.();
+              notify(`Saved to ${serviceName} (SQLite)`, "success");
             } finally {
-              if (isLrWorkflowSave) {
-                setScope((prev) => ({ ...prev, SaveRequest: false }));
-              }
+              setScope((prev) => ({ ...prev, SaveRequest: false }));
             }
           } catch (err: any) {
             notify(err?.message || "Save failed", "error");
@@ -11144,7 +12062,7 @@ export const QuantoTemplatePage: React.FC = () => {
             } finally {
               setGridLoading(false);
             }
-            } else if (item && typeof item === "object") {
+          } else if (item && typeof item === "object") {
             if (controllerName === "NumberConfigurationController") {
               let rec = item;
               try {
@@ -12463,6 +13381,14 @@ export const QuantoTemplatePage: React.FC = () => {
         controllerName === "PackBarcodeController" && lowerElId === "gridcontainer"
           ? resolvePackBarcodeHistoryCols()
           : null;
+      const splitBarcodeCols =
+        controllerName === "SplitBarcodeController" && (lowerElId === "gridcontainer" || lowerElId === "sgridcontainer")
+          ? resolveSplitBarcodeGridCols()
+          : null;
+      const stockAuditCols =
+        controllerName === "StockAdjustmentController" && (lowerElId === "gridcontainer" || lowerElId === "igrid")
+          ? resolveStockAuditGridCols()
+          : null;
       const promoSearchCols =
         controllerName === "PromotionController" && lowerElId === "sourcegrid"
           ? resolvePromotionSearchGridCols()
@@ -12493,6 +13419,8 @@ export const QuantoTemplatePage: React.FC = () => {
         (openingBalCols && openingBalCols.length > 0 ? openingBalCols : null) ||
         (tailoringCols && tailoringCols.length > 0 ? tailoringCols : null) ||
         (packBarcodeCols && packBarcodeCols.length > 0 ? packBarcodeCols : null) ||
+        (splitBarcodeCols && splitBarcodeCols.length > 0 ? splitBarcodeCols : null) ||
+        (stockAuditCols && stockAuditCols.length > 0 ? stockAuditCols : null) ||
         (promoSearchCols && promoSearchCols.length > 0 ? promoSearchCols : null) ||
         (storeTxCols && storeTxCols.length > 0 ? storeTxCols : null) ||
         (analyticalCols && analyticalCols.length > 0 ? analyticalCols : null) ||
@@ -12538,246 +13466,257 @@ export const QuantoTemplatePage: React.FC = () => {
           return null;
         }
         const filteredCols =
-          controllerName === "LRInboxController"
-            ? matchedCols.filter((c) => !["lrcompanyid", "entrylocationid"].includes(c.field.toLowerCase()))
-            : controllerName === "CourierController"
-              ? matchedCols.filter((c) =>
-                ["entryno", "type", "mode", "date", "receivingcompanyid", "companyid", "name", "podnumber", "action"].includes(
-                  c.field.toLowerCase()
-                )
-              )
-              : controllerName === "InvoiceController" && lowerId.includes("invoicedetail")
+          controllerName === "ProductController" && lowerId === "gridcontainer"
+            ? [
+              { kind: "AddReferenceColumn", field: "producttype", header: "Product Type", width: 105, format: "", ref: "ProductType" },
+              { kind: "AddSimpleColumn", field: "code", header: "Code", width: 90, format: "" },
+              { kind: "AddSimpleColumn", field: "name", header: "Name", width: 260, format: "" },
+              { kind: "AddReferenceColumn", field: "salestaxid", header: "Sales Tax", width: 120, format: "", ref: "Sales" },
+              { kind: "AddReferenceColumn", field: "purchasetaxid", header: "Purchase Tax", width: 130, format: "", ref: "Purchase" },
+              { kind: "AddReferenceColumn", field: "sellingmode", header: "Selling Mode", width: 100, format: "", ref: "SellingMode" },
+              { kind: "AddReferenceColumn", field: "pricingmode", header: "Pricing Mode", width: 105, format: "", ref: "PricingMode" },
+              { kind: "AddReferenceColumn", field: "productgroup", header: "Group", width: 120, format: "", ref: "ProductGroups" },
+              { kind: "AddReferenceColumn", field: "salescounterid", header: "Sales Counter", width: 140, format: "", ref: "SalesCounter" },
+              { kind: "AddReferenceColumn", field: "discountmode", header: "Discount", width: 170, format: "", ref: "Discount" },
+              { kind: "AddFormatedColumn", field: "discountvalue", header: "Discount Value", width: 105, format: "N2" },
+              { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 85, format: "" },
+              { kind: "Column", field: "hsncode", header: "HSN Code", width: 95, format: "" },
+            ]
+            : controllerName === "LRInboxController"
+              ? matchedCols.filter((c) => !["lrcompanyid", "entrylocationid"].includes(c.field.toLowerCase()))
+              : controllerName === "CourierController"
                 ? matchedCols.filter((c) =>
-                  ["productid", "buyingprice", "buyingqty", "purchasediscount", "sellingprice", "mrp", "amount"].includes(
+                  ["entryno", "type", "mode", "date", "receivingcompanyid", "companyid", "name", "podnumber", "action"].includes(
                     c.field.toLowerCase()
                   )
                 )
-                : controllerName === "LRInvoiceItemsController" && lowerId === "gridlist"
-                  ? [
-                    { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 38, format: "" },
-                    { kind: "AddSimpleColumn", field: "productname", header: "Product", width: 120, format: "" },
-                    { kind: "AddReferenceColumn", field: "brandid", header: "Brand", width: 72, format: "" },
-                    { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 65, format: "" },
-                    { kind: "AddReferenceColumn", field: "colourid", header: "Colour", width: 65, format: "" },
-                    { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 62, format: "" },
-                    { kind: "AddSimpleColumn", field: "hsncode", header: "HSN", width: 58, format: "" },
-                    { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 46, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 56, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "marginpercentage", header: "Mgn%", width: 48, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "sellingprice", header: "Sale", width: 56, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 56, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "salediscountpercentage", header: "Dist%", width: 46, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "finalprice", header: "Final", width: 56, format: "N2" },
-                    { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 68, format: "N2" },
-                    { kind: "AddButtonColumn", field: "action", header: "Action", width: 64, format: "" },
-                  ]
-                  : controllerName === "DirectEntryController" && lowerId === "editablegrid"
+                : controllerName === "InvoiceController" && lowerId.includes("invoicedetail")
+                  ? matchedCols.filter((c) =>
+                    ["productid", "buyingprice", "buyingqty", "purchasediscount", "sellingprice", "mrp", "amount"].includes(
+                      c.field.toLowerCase()
+                    )
+                  )
+                  : controllerName === "LRInvoiceItemsController" && lowerId === "gridlist"
                     ? [
-                      { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 42, format: "" },
-                      { kind: "AddSimpleColumn", field: "productname", header: "Product", width: 135, format: "" },
-                      ...(Number(scope.Invoice?.ptype ?? 0) === 0 || Number(scope.Invoice?.ptype ?? 0) === 3
-                        ? [{ kind: "AddReferenceColumn", field: "brandid", header: "Brand", width: 85, format: "" }]
-                        : [{ kind: "AddSimpleColumn", field: "serialno", header: "UAN/GLN", width: 95, format: "" }]),
-                      { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 72, format: "" },
-                      { kind: "AddReferenceColumn", field: "colourid", header: "Colour", width: 72, format: "" },
-                      { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 72, format: "" },
-                      { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 52, format: "N2" },
-                      { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 62, format: "N2" },
-                      { kind: "AddFormatedColumn", field: "purchasediscount", header: "Discount", width: 62, format: "N2" },
-                      { kind: "AddFormatedColumn", field: "marginpercentage", header: "Margin%", width: 58, format: "N2" },
-                      { kind: "AddFormatedColumn", field: "sellingprice", header: "Price", width: 65, format: "N2" },
-                      { kind: "AddFormatedColumn", field: "grossLineAmount", header: "Amount", width: 78, format: "N2" },
-                      { kind: "AddButtonColumn", field: "action", header: "Action", width: 68, format: "" },
+                      { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 38, format: "" },
+                      { kind: "AddSimpleColumn", field: "productname", header: "Product", width: 120, format: "" },
+                      { kind: "AddReferenceColumn", field: "brandid", header: "Brand", width: 72, format: "" },
+                      { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 65, format: "" },
+                      { kind: "AddReferenceColumn", field: "colourid", header: "Colour", width: 65, format: "" },
+                      { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 62, format: "" },
+                      { kind: "AddSimpleColumn", field: "hsncode", header: "HSN", width: 58, format: "" },
+                      { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 46, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 56, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "marginpercentage", header: "Mgn%", width: 48, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "sellingprice", header: "Sale", width: 56, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 56, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "salediscountpercentage", header: "Dist%", width: 46, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "finalprice", header: "Final", width: 56, format: "N2" },
+                      { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 68, format: "N2" },
+                      { kind: "AddButtonColumn", field: "action", header: "Action", width: 64, format: "" },
                     ]
-                    : controllerName === "DirectEntryController" && lowerId === "gridcontainer"
+                    : controllerName === "DirectEntryController" && lowerId === "editablegrid"
                       ? [
-                        { kind: "AddReferenceColumn", field: "suppliercompanyid", header: "Supplier", width: 140, format: "" },
-                        { kind: "AddFormatedColumn", field: "entrydate", header: "Entry Date", width: 92, format: "dd-MM-yyyy" },
-                        { kind: "AddSimpleColumn", field: "invoiceentryno", header: "Entry No", width: 100, format: "" },
-                        { kind: "AddSimpleColumn", field: "invoiceno", header: "Invoice No", width: 110, format: "" },
-                        { kind: "AddFormatedColumn", field: "invoicedate", header: "Invoice Date", width: 92, format: "dd-MM-yyyy" },
-                        { kind: "AddFormatedColumn", field: "noofbundle", header: "Bundles", width: 65, format: "N0" },
-                        { kind: "AddFormatedColumn", field: "baseamount", header: "Gross", width: 85, format: "N2" },
-                        { kind: "AddFormatedColumn", field: "taxamount", header: "Tax", width: 80, format: "N2" },
-                        { kind: "AddFormatedColumn", field: "totalamount", header: "Total", width: 90, format: "N2" },
-                        { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 95, format: "" },
+                        { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 42, format: "" },
+                        { kind: "AddSimpleColumn", field: "productname", header: "Product", width: 135, format: "" },
+                        ...(Number(scope.Invoice?.ptype ?? 0) === 0 || Number(scope.Invoice?.ptype ?? 0) === 3
+                          ? [{ kind: "AddReferenceColumn", field: "brandid", header: "Brand", width: 85, format: "" }]
+                          : [{ kind: "AddSimpleColumn", field: "serialno", header: "UAN/GLN", width: 95, format: "" }]),
+                        { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 72, format: "" },
+                        { kind: "AddReferenceColumn", field: "colourid", header: "Colour", width: 72, format: "" },
+                        { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 72, format: "" },
+                        { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 52, format: "N2" },
+                        { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 62, format: "N2" },
+                        { kind: "AddFormatedColumn", field: "purchasediscount", header: "Discount", width: 62, format: "N2" },
+                        { kind: "AddFormatedColumn", field: "marginpercentage", header: "Margin%", width: 58, format: "N2" },
+                        { kind: "AddFormatedColumn", field: "sellingprice", header: "Price", width: 65, format: "N2" },
+                        { kind: "AddFormatedColumn", field: "grossLineAmount", header: "Amount", width: 78, format: "N2" },
+                        { kind: "AddButtonColumn", field: "action", header: "Action", width: 68, format: "" },
                       ]
-                      : controllerName === "LRPOGrnController" && lowerId === "gridlist"
+                      : controllerName === "DirectEntryController" && lowerId === "gridcontainer"
                         ? [
-                          { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 42, format: "" },
-                          { kind: "AddSimpleColumn", field: "productname", header: "Product", width: 130, format: "" },
-                          { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 70, format: "" },
-                          { kind: "AddReferenceColumn", field: "colourid", header: "Colour", width: 70, format: "" },
-                          { kind: "AddFormatedColumn", field: "purchasetaxpercentage", header: "Tax %", width: 58, format: "N2" },
-                          { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 55, format: "N2" },
-                          { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 65, format: "N2" },
-                          { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 65, format: "N2" },
-                          { kind: "AddFormatedColumn", field: "sellingprice", header: "Price", width: 65, format: "N2" },
-                          { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 80, format: "N2" },
-                          { kind: "AddButtonColumn", field: "action", header: "Action", width: 68, format: "" },
+                          { kind: "AddReferenceColumn", field: "suppliercompanyid", header: "Supplier", width: 140, format: "" },
+                          { kind: "AddFormatedColumn", field: "entrydate", header: "Entry Date", width: 92, format: "dd-MM-yyyy" },
+                          { kind: "AddSimpleColumn", field: "invoiceentryno", header: "Entry No", width: 100, format: "" },
+                          { kind: "AddSimpleColumn", field: "invoiceno", header: "Invoice No", width: 110, format: "" },
+                          { kind: "AddFormatedColumn", field: "invoicedate", header: "Invoice Date", width: 92, format: "dd-MM-yyyy" },
+                          { kind: "AddFormatedColumn", field: "noofbundle", header: "Bundles", width: 65, format: "N0" },
+                          { kind: "AddFormatedColumn", field: "baseamount", header: "Gross", width: 85, format: "N2" },
+                          { kind: "AddFormatedColumn", field: "taxamount", header: "Tax", width: 80, format: "N2" },
+                          { kind: "AddFormatedColumn", field: "totalamount", header: "Total", width: 90, format: "N2" },
+                          { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 95, format: "" },
                         ]
-                        : controllerName === "BarcodeController" && lowerId === "gridlist"
+                        : controllerName === "LRPOGrnController" && lowerId === "gridlist"
                           ? [
-                            { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 34, format: "" },
-                            { kind: "AddSimpleColumn", field: "productname", header: "Product Name", width: 96, format: "" },
-                            { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 46, format: "" },
-                            { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 52, format: "" },
-                            { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 38, format: "N0" },
-                            { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 46, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "marginpercentage", header: "Margin", width: 44, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "sellingprice", header: "Price", width: 46, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "salediscountpercentage", header: "Disc%", width: 42, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "salediscount", header: "Disc", width: 42, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 46, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "finalprice", header: "Final", width: 46, format: "N2" },
-                            { kind: "AddFormatedColumn", field: "sellableqty", header: "Gnrd", width: 38, format: "N0" },
-                            { kind: "AddSimpleColumn", field: "barcode", header: "Barcode", width: 78, format: "" },
-                            { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 52, format: "" },
+                            { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 42, format: "" },
+                            { kind: "AddSimpleColumn", field: "productname", header: "Product", width: 130, format: "" },
+                            { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 70, format: "" },
+                            { kind: "AddReferenceColumn", field: "colourid", header: "Colour", width: 70, format: "" },
+                            { kind: "AddFormatedColumn", field: "purchasetaxpercentage", header: "Tax %", width: 58, format: "N2" },
+                            { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 55, format: "N2" },
+                            { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 65, format: "N2" },
+                            { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 65, format: "N2" },
+                            { kind: "AddFormatedColumn", field: "sellingprice", header: "Price", width: 65, format: "N2" },
+                            { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 80, format: "N2" },
+                            { kind: "AddButtonColumn", field: "action", header: "Action", width: 68, format: "" },
                           ]
-                          : controllerName === "IssueLRController" && lowerId === "gridcontainer"
+                          : controllerName === "BarcodeController" && lowerId === "gridlist"
                             ? [
-                              { kind: "AddReferenceColumn", field: "supplierid", header: "Supplier Name", width: 126, format: "" },
-                              { kind: "AddReferenceColumn", field: "fromlocationid", header: "From Location", width: 88, format: "" },
-                              { kind: "AddSimpleColumn", field: "lrentryno", header: "Entry No", width: 64, format: "" },
-                              { kind: "AddSimpleColumn", field: "lrno", header: "LR No", width: 54, format: "" },
-                              { kind: "AddFormatedColumn", field: "lrdate", header: "LR Date", width: 64, format: "dd-MM-yyyy" },
-                              { kind: "AddFormatedColumn", field: "noofbundels", header: "No of Bundle", width: 80, format: "N2" },
-                              { kind: "AddFormatedColumn", field: "noofboxes", header: "No of Boxes", width: 76, format: "N2" },
-                              { kind: "AddFormatedColumn", field: "noofpieces", header: "No of Pieces", width: 78, format: "N2" },
-                              { kind: "AddFormatedColumn", field: "weight", header: "Weight", width: 54, format: "N2" },
-                              { kind: "AddFormatedColumn", field: "totalamount", header: "Amount", width: 60, format: "N2" },
-                              { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 54, format: "" },
+                              { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 42, format: "" },
+                              { kind: "AddSimpleColumn", field: "productname", header: "Product Name", width: 155, format: "" },
+                              { kind: "AddReferenceColumn", field: "sizeid", header: "Size", width: 52, format: "" },
+                              { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 92, format: "" },
+                              { kind: "AddFormatedColumn", field: "buyingqty", header: "Qty", width: 44, format: "N0" },
+                              { kind: "AddFormatedColumn", field: "basebuyingprice", header: "Cost", width: 66, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "marginpercentage", header: "Margin", width: 56, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "sellingprice", header: "Price", width: 66, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "salediscountpercentage", header: "Disc%", width: 52, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "salediscount", header: "Disc", width: 60, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 66, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "finalprice", header: "Final", width: 66, format: "N2" },
+                              { kind: "AddFormatedColumn", field: "sellableqty", header: "Gnrd", width: 48, format: "N0" },
+                              { kind: "AddSimpleColumn", field: "barcode", header: "Barcode", width: 108, format: "" },
+                              { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 62, format: "" },
                             ]
-                            : controllerName === "OutwardsController" && lowerId === "sourcegrid"
+                            : controllerName === "IssueLRController" && lowerId === "gridcontainer"
                               ? [
-                                { kind: "AddSimpleColumn", field: "barcode", header: "Barcode", width: 82, format: "" },
-                                { kind: "AddSimpleColumn", field: "printingname", header: "Name", width: 118, format: "" },
-                                { kind: "AddSimpleColumn", field: "sizename", header: "Size", width: 46, format: "" },
-                                { kind: "AddSimpleColumn", field: "suppliername", header: "Supplier", width: 102, format: "" },
-                                { kind: "AddSimpleColumn", field: "lrreference", header: "LR.Ref", width: 66, format: "" },
-                                { kind: "AddFormatedColumn", field: "buyingprice", header: "Cost", width: 58, format: "N0" },
-                                { kind: "AddFormatedColumn", field: "qty", header: "Qty", width: 54, format: "N0" },
+                                { kind: "AddReferenceColumn", field: "supplierid", header: "Supplier Name", width: 126, format: "" },
+                                { kind: "AddReferenceColumn", field: "fromlocationid", header: "From Location", width: 88, format: "" },
+                                { kind: "AddSimpleColumn", field: "lrentryno", header: "Entry No", width: 64, format: "" },
+                                { kind: "AddSimpleColumn", field: "lrno", header: "LR No", width: 54, format: "" },
+                                { kind: "AddFormatedColumn", field: "lrdate", header: "LR Date", width: 64, format: "dd-MM-yyyy" },
+                                { kind: "AddFormatedColumn", field: "noofbundels", header: "No of Bundle", width: 80, format: "N2" },
+                                { kind: "AddFormatedColumn", field: "noofboxes", header: "No of Boxes", width: 76, format: "N2" },
+                                { kind: "AddFormatedColumn", field: "noofpieces", header: "No of Pieces", width: 78, format: "N2" },
+                                { kind: "AddFormatedColumn", field: "weight", header: "Weight", width: 54, format: "N2" },
+                                { kind: "AddFormatedColumn", field: "totalamount", header: "Amount", width: 60, format: "N2" },
+                                { kind: "AddButtonColumn", field: "action", header: "ACTION", width: 54, format: "" },
                               ]
-                              : controllerName === "OutwardsController" && lowerId === "destinationgrid"
+                              : controllerName === "OutwardsController" && lowerId === "sourcegrid"
                                 ? [
-                                  { kind: "AddSimpleColumn", field: "barcode", header: "Barcode", width: 76, format: "" },
-                                  { kind: "AddSimpleColumn", field: "printingname", header: "Name", width: 92, format: "" },
-                                  { kind: "AddSimpleColumn", field: "sizename", header: "Size", width: 42, format: "" },
-                                  { kind: "AddSimpleColumn", field: "suppliername", header: "Supplier", width: 88, format: "" },
-                                  { kind: "AddSimpleColumn", field: "lrreference", header: "LR.Ref", width: 58, format: "" },
-                                  { kind: "AddFormatedColumn", field: "buyingprice", header: "Cost", width: 54, format: "N0" },
-                                  { kind: "AddFormatedColumn", field: "qty", header: "Qty", width: 42, format: "N0" },
-                                  { kind: "Column", field: "iqty", header: "Accepted", width: 58, format: "" },
+                                  { kind: "AddSimpleColumn", field: "barcode", header: "Barcode", width: 82, format: "" },
+                                  { kind: "AddSimpleColumn", field: "printingname", header: "Name", width: 118, format: "" },
+                                  { kind: "AddSimpleColumn", field: "sizename", header: "Size", width: 46, format: "" },
+                                  { kind: "AddSimpleColumn", field: "suppliername", header: "Supplier", width: 102, format: "" },
+                                  { kind: "AddSimpleColumn", field: "lrreference", header: "LR.Ref", width: 66, format: "" },
+                                  { kind: "AddFormatedColumn", field: "buyingprice", header: "Cost", width: 58, format: "N0" },
+                                  { kind: "AddFormatedColumn", field: "qty", header: "Qty", width: 54, format: "N0" },
                                 ]
-                                : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
+                                : controllerName === "OutwardsController" && lowerId === "destinationgrid"
                                   ? [
-                                    { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 44, format: "" },
-                                    { kind: "AddSimpleColumn", field: "displaycode", header: "Barcode", width: 92, format: "" },
-                                    { kind: "AddSimpleColumn", field: "invoiceno", header: "Inv.No", width: 86, format: "" },
-                                    { kind: "AddReferenceColumn", field: "productid", header: "Product", width: 195, format: "" },
-                                    { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 86, format: "" },
-                                    { kind: "Column", field: "qty", header: "Qty", width: 66, format: "N2" },
-                                    { kind: "Column", field: "rate", header: "Rate", width: 74, format: "N2" },
-                                    { kind: "Column", field: "discountpercentage", header: "Discount %", width: 78, format: "N2" },
-                                    { kind: "Column", field: "taxpercentage", header: "Tax %", width: 66, format: "N2" },
-                                    { kind: "AddFormatedColumn", field: "tax", header: "Tax", width: 68, format: "N2" },
-                                    { kind: "Column", field: "discount", header: "Discount", width: 76, format: "N2" },
-                                    { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 92, format: "N2" },
+                                    { kind: "AddSimpleColumn", field: "barcode", header: "Barcode", width: 76, format: "" },
+                                    { kind: "AddSimpleColumn", field: "printingname", header: "Name", width: 92, format: "" },
+                                    { kind: "AddSimpleColumn", field: "sizename", header: "Size", width: 42, format: "" },
+                                    { kind: "AddSimpleColumn", field: "suppliername", header: "Supplier", width: 88, format: "" },
+                                    { kind: "AddSimpleColumn", field: "lrreference", header: "LR.Ref", width: 58, format: "" },
+                                    { kind: "AddFormatedColumn", field: "buyingprice", header: "Cost", width: 54, format: "N0" },
+                                    { kind: "AddFormatedColumn", field: "qty", header: "Qty", width: 42, format: "N0" },
+                                    { kind: "Column", field: "iqty", header: "Accepted", width: 58, format: "" },
                                   ]
-                                  : controllerName === "SalesOfferReturnController" && lowerId === "gridcontainer"
+                                  : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
                                     ? [
-                                      { kind: "AddSimpleColumn", field: "entryno", header: "Entry No", width: 335, format: "" },
-                                      { kind: "AddFormatedColumn", field: "returndate", header: "Date", width: 307, format: "dd-MM-yyyy" },
-                                      { kind: "AddSimpleColumn", field: "particulars", header: "Name / Particulars", width: 502, format: "" },
-                                      { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 307, format: "N2" },
-                                      { kind: "AddSimpleColumn", field: "status", header: "Status", width: 280, format: "" },
+                                      { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 44, format: "" },
+                                      { kind: "AddSimpleColumn", field: "displaycode", header: "Barcode", width: 92, format: "" },
+                                      { kind: "AddSimpleColumn", field: "invoiceno", header: "Inv.No", width: 86, format: "" },
+                                      { kind: "AddReferenceColumn", field: "productid", header: "Product", width: 195, format: "" },
+                                      { kind: "AddSimpleColumn", field: "designid", header: "Design", width: 86, format: "" },
+                                      { kind: "Column", field: "qty", header: "Qty", width: 66, format: "N2" },
+                                      { kind: "Column", field: "rate", header: "Rate", width: 74, format: "N2" },
+                                      { kind: "Column", field: "discountpercentage", header: "Discount %", width: 78, format: "N2" },
+                                      { kind: "Column", field: "taxpercentage", header: "Tax %", width: 66, format: "N2" },
+                                      { kind: "AddFormatedColumn", field: "tax", header: "Tax", width: 68, format: "N2" },
+                                      { kind: "Column", field: "discount", header: "Discount", width: 76, format: "N2" },
+                                      { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 92, format: "N2" },
                                     ]
-                                    : controllerName === "POSInvoiceController" && lowerId === "gridcontainer"
+                                    : controllerName === "SalesOfferReturnController" && lowerId === "gridcontainer"
                                       ? [
-                                        { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 34, format: "" },
-                                        { kind: "AddButtonColumn", field: "Delete", header: "", width: 22, format: "" },
-                                        { kind: "AddButtonColumn", field: "Edit", header: "", width: 22, format: "" },
-                                        { kind: "AddButtonColumn", field: "SMMChange", header: "", width: 22, format: "" },
-                                        { kind: "AddButtonColumn", field: "SMChange", header: "", width: 22, format: "" },
-                                        { kind: "Column", field: "__select", header: "", width: 24, format: "" },
-                                        { kind: "AddSimpleColumn", field: "displaycode", header: "Barcode", width: 88, format: "" },
-                                        { kind: "AddSimpleColumn", field: "printingname", header: "Product", width: 138, format: "" },
-                                        { kind: "AddFormatedColumn", field: "taxpercentage", header: "Tax %", width: 52, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "mrp", header: "MRP", width: 54, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "price", header: "Price", width: 58, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "qty", header: "Qty", width: 50, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "discount", header: "Discount", width: 58, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "adddiscount", header: "A.D", width: 50, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "discountpercentage", header: "%", width: 44, format: "N2" },
-                                        { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 68, format: "N2" },
-                                        { kind: "AddSimpleColumn", field: "salesmanname", header: "SM", width: 92, format: "" },
+                                        { kind: "AddSimpleColumn", field: "entryno", header: "Entry No", width: 335, format: "" },
+                                        { kind: "AddFormatedColumn", field: "returndate", header: "Date", width: 307, format: "dd-MM-yyyy" },
+                                        { kind: "AddSimpleColumn", field: "particulars", header: "Name / Particulars", width: 502, format: "" },
+                                        { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 307, format: "N2" },
+                                        { kind: "AddSimpleColumn", field: "status", header: "Status", width: 280, format: "" },
                                       ]
-                                      : controllerName === "POSInvoiceController" && lowerId === "additionalchargelist"
+                                      : (controllerName === "POSInvoiceController" || controllerName === "SalesOfferController") && lowerId === "gridcontainer"
                                         ? [
-                                          { kind: "AddSimpleColumn", field: "Name", header: "Type", width: 72, format: "" },
-                                          { kind: "AddFormatedColumn", field: "Charge", header: "Taxable", width: 52, format: "N2" },
-                                          { kind: "AddFormatedColumn", field: "Tax", header: "Tax", width: 42, format: "N2" },
-                                          { kind: "AddFormatedColumn", field: "Amount", header: "Amount", width: 54, format: "N2" },
-                                          { kind: "AddButtonColumn", field: "Delete", header: "", width: 22, format: "" },
+                                          { kind: "AddSimpleColumn", field: "sno", header: "S.No", width: 44, format: "" },
+                                          { kind: "AddButtonColumn", field: "action", header: "Action", width: 68, format: "" },
+                                          { kind: "AddSimpleColumn", field: "displaycode", header: "Barcode", width: 100, format: "" },
+                                          { kind: "AddSimpleColumn", field: "printingname", header: "Product", width: 220, format: "" },
+                                          { kind: "AddFormatedColumn", field: "etprice", header: "Price", width: 80, format: "N2" },
+                                          { kind: "AddFormatedColumn", field: "taxpercentage", header: "Tax %", width: 62, format: "N2" },
+                                          { kind: "AddFormatedColumn", field: "qty", header: "Qty", width: 62, format: "N2" },
+                                          { kind: "AddFormatedColumn", field: "discount", header: "Discount", width: 76, format: "N2" },
+                                          { kind: "AddFormatedColumn", field: "adddiscount", header: "Additional Discount", width: 118, format: "N2" },
+                                          { kind: "AddFormatedColumn", field: "discountpercentage", header: "%", width: 56, format: "N2" },
+                                          { kind: "AddFormatedColumn", field: "receivable", header: "Amount", width: 90, format: "N2" },
+                                          { kind: "AddSimpleColumn", field: "salesmanname", header: "Salesman", width: 130, format: "" },
                                         ]
-                                        : controllerName === "SalesInboxController" && lowerId === "gridcontainer"
+                                        : controllerName === "POSInvoiceController" && lowerId === "additionalchargelist"
                                           ? [
-                                            { kind: "AddCustomColumn", field: "haseinvoice", header: "", width: 28, format: "" },
-                                            { kind: "AddCustomColumn", field: "haseway", header: "", width: 28, format: "" },
-                                            { kind: "AddReferenceColumn", field: "billlocationid", header: "Bill Location", width: 96, format: "" },
-                                            { kind: "AddReferenceColumn", field: "status", header: "Status", width: 88, format: "" },
-                                            { kind: "AddSimpleColumn", field: "customername", header: "Customer Name", width: 138, format: "" },
-                                            { kind: "AddSimpleColumn", field: "billno", header: "Invoice No", width: 94, format: "" },
-                                            { kind: "AddFormatedColumn", field: "billdate", header: "Invoice Date", width: 78, format: "dd-MM-yyyy" },
-                                            { kind: "AddFormatedColumn", field: "billvalue", header: "Invoice Amout", width: 82, format: "N2" },
-                                            { kind: "AddFormatedColumn", field: "billqty", header: "Invoice Qty", width: 78, format: "N2" },
-                                            { kind: "AddSimpleColumn", field: "lrno", header: "LR No", width: 88, format: "" },
-                                            { kind: "AddFormatedColumn", field: "lrdate", header: "LR Date", width: 76, format: "dd-MM-yyyy" },
-                                            { kind: "AddReferenceColumn", field: "tolocationid", header: "Delivery City", width: 96, format: "" },
-                                            { kind: "AddReferenceColumn", field: "transportid", header: "Transport", width: 124, format: "" },
-                                            { kind: "AddFormatedColumn", field: "noofbundles", header: "No of Bundle", width: 76, format: "N2" },
-                                            { kind: "AddFormatedColumn", field: "noofpieces", header: "No of Pieces", width: 76, format: "N2" },
-                                            { kind: "AddReferenceColumn", field: "packedby", header: "Packed By", width: 92, format: "" },
-                                            { kind: "AddFormatedColumn", field: "packedon", header: "Delivered", width: 78, format: "dd-MM-yyyy" },
-                                            { kind: "AddSimpleColumn", field: "ewb", header: "Eway", width: 76, format: "" },
-                                            { kind: "AddSimpleColumn", field: "ackno", header: "E-Ack", width: 76, format: "" },
-                                            { kind: "AddButtonColumn", field: "Print", header: "", width: 32, format: "" },
-                                            { kind: "AddButtonColumn", field: "Manage", header: "", width: 32, format: "" },
-                                            { kind: "AddButtonColumn", field: "Delivery Slip", header: "", width: 32, format: "" },
-                                            { kind: "AddButtonColumn", field: "Edit", header: "", width: 32, format: "" },
+                                            { kind: "AddSimpleColumn", field: "Name", header: "Type", width: 72, format: "" },
+                                            { kind: "AddFormatedColumn", field: "Charge", header: "Taxable", width: 52, format: "N2" },
+                                            { kind: "AddFormatedColumn", field: "Tax", header: "Tax", width: 42, format: "N2" },
+                                            { kind: "AddFormatedColumn", field: "Amount", header: "Amount", width: 54, format: "N2" },
+                                            { kind: "AddButtonColumn", field: "Delete", header: "", width: 22, format: "" },
                                           ]
-                                          : controllerName === "SalesInboxController" && lowerId === "gridbilllistcontainer"
+                                          : controllerName === "SalesInboxController" && lowerId === "gridcontainer"
                                             ? [
-                                              { kind: "AddButtonColumn", field: "Remove", header: "", width: 34, format: "" },
-                                              { kind: "AddSimpleColumn", field: "customername", header: "Customer Name", width: 140, format: "" },
-                                              { kind: "AddReferenceColumn", field: "billshipto", header: "Ship To", width: 120, format: "" },
-                                              { kind: "AddSimpleColumn", field: "billno", header: "Invoice No", width: 95, format: "" },
-                                              { kind: "AddFormatedColumn", field: "noofbundles", header: "No of Bundle", width: 80, format: "N2" },
-                                              { kind: "AddFormatedColumn", field: "scanned", header: "Scanned", width: 72, format: "N2" },
-                                              { kind: "AddFormatedColumn", field: "billdate", header: "Invoice Date", width: 80, format: "dd-MM-yyyy" },
-                                              { kind: "AddSimpleColumn", field: "lrno", header: "LR No", width: 90, format: "" },
-                                              { kind: "AddFormatedColumn", field: "lrdate", header: "LR Date", width: 80, format: "dd-MM-yyyy" },
+                                              { kind: "AddCustomColumn", field: "haseinvoice", header: "", width: 28, format: "" },
+                                              { kind: "AddCustomColumn", field: "haseway", header: "", width: 28, format: "" },
+                                              { kind: "AddReferenceColumn", field: "billlocationid", header: "Bill Location", width: 96, format: "" },
+                                              { kind: "AddReferenceColumn", field: "status", header: "Status", width: 88, format: "" },
+                                              { kind: "AddSimpleColumn", field: "customername", header: "Customer Name", width: 138, format: "" },
+                                              { kind: "AddSimpleColumn", field: "billno", header: "Invoice No", width: 94, format: "" },
+                                              { kind: "AddFormatedColumn", field: "billdate", header: "Invoice Date", width: 78, format: "dd-MM-yyyy" },
+                                              { kind: "AddFormatedColumn", field: "billvalue", header: "Invoice Amout", width: 82, format: "N2" },
+                                              { kind: "AddFormatedColumn", field: "billqty", header: "Invoice Qty", width: 78, format: "N2" },
+                                              { kind: "AddSimpleColumn", field: "lrno", header: "LR No", width: 88, format: "" },
+                                              { kind: "AddFormatedColumn", field: "lrdate", header: "LR Date", width: 76, format: "dd-MM-yyyy" },
                                               { kind: "AddReferenceColumn", field: "tolocationid", header: "Delivery City", width: 96, format: "" },
-                                              { kind: "AddReferenceColumn", field: "transportid", header: "Transport", width: 120, format: "" },
+                                              { kind: "AddReferenceColumn", field: "transportid", header: "Transport", width: 124, format: "" },
+                                              { kind: "AddFormatedColumn", field: "noofbundles", header: "No of Bundle", width: 76, format: "N2" },
+                                              { kind: "AddFormatedColumn", field: "noofpieces", header: "No of Pieces", width: 76, format: "N2" },
+                                              { kind: "AddReferenceColumn", field: "packedby", header: "Packed By", width: 92, format: "" },
+                                              { kind: "AddFormatedColumn", field: "packedon", header: "Delivered", width: 78, format: "dd-MM-yyyy" },
+                                              { kind: "AddSimpleColumn", field: "ewb", header: "Eway", width: 76, format: "" },
+                                              { kind: "AddSimpleColumn", field: "ackno", header: "E-Ack", width: 76, format: "" },
+                                              { kind: "AddButtonColumn", field: "Print", header: "", width: 32, format: "" },
+                                              { kind: "AddButtonColumn", field: "Manage", header: "", width: 32, format: "" },
+                                              { kind: "AddButtonColumn", field: "Delivery Slip", header: "", width: 32, format: "" },
+                                              { kind: "AddButtonColumn", field: "Edit", header: "", width: 32, format: "" },
                                             ]
-                                            : controllerName === "SalesInboxController" && lowerId === "gridbillhandedcontainer"
+                                            : controllerName === "SalesInboxController" && lowerId === "gridbilllistcontainer"
                                               ? [
-                                                { kind: "AddButtonColumn", field: "Edit", header: "", width: 34, format: "" },
-                                                { kind: "AddSimpleColumn", field: "transportname", header: "Transport", width: 95, format: "" },
-                                                { kind: "AddSimpleColumn", field: "handoverperson", header: "Handedover", width: 95, format: "" },
-                                                { kind: "AddFormatedColumn", field: "handoveron", header: "Handed On", width: 78, format: "dd-MM-yyyy" },
+                                                { kind: "AddButtonColumn", field: "Remove", header: "", width: 34, format: "" },
+                                                { kind: "AddSimpleColumn", field: "customername", header: "Customer Name", width: 140, format: "" },
+                                                { kind: "AddReferenceColumn", field: "billshipto", header: "Ship To", width: 120, format: "" },
+                                                { kind: "AddSimpleColumn", field: "billno", header: "Invoice No", width: 95, format: "" },
+                                                { kind: "AddFormatedColumn", field: "noofbundles", header: "No of Bundle", width: 80, format: "N2" },
+                                                { kind: "AddFormatedColumn", field: "scanned", header: "Scanned", width: 72, format: "N2" },
+                                                { kind: "AddFormatedColumn", field: "billdate", header: "Invoice Date", width: 80, format: "dd-MM-yyyy" },
+                                                { kind: "AddSimpleColumn", field: "lrno", header: "LR No", width: 90, format: "" },
+                                                { kind: "AddFormatedColumn", field: "lrdate", header: "LR Date", width: 80, format: "dd-MM-yyyy" },
+                                                { kind: "AddReferenceColumn", field: "tolocationid", header: "Delivery City", width: 96, format: "" },
+                                                { kind: "AddReferenceColumn", field: "transportid", header: "Transport", width: 120, format: "" },
                                               ]
-                                              : (controllerName === "SalesOfferController" || controllerName === "POSInvoiceController") && lowerId === "gridcontainer"
-                                                ? (() => {
-                                                  const seenH = new Set<string>();
-                                                  return matchedCols.filter((c) => {
-                                                    const hKey = String(c.header || c.field || "").trim().toLowerCase();
-                                                    if (seenH.has(hKey)) return false;
-                                                    seenH.add(hKey);
-                                                    return true;
-                                                  });
-                                                })()
-                                                : matchedCols;
+                                              : controllerName === "SalesInboxController" && lowerId === "gridbillhandedcontainer"
+                                                ? [
+                                                  { kind: "AddButtonColumn", field: "Edit", header: "", width: 34, format: "" },
+                                                  { kind: "AddSimpleColumn", field: "transportname", header: "Transport", width: 95, format: "" },
+                                                  { kind: "AddSimpleColumn", field: "handoverperson", header: "Handedover", width: 95, format: "" },
+                                                  { kind: "AddFormatedColumn", field: "handoveron", header: "Handed On", width: 78, format: "dd-MM-yyyy" },
+                                                ]
+                                                : (controllerName === "SalesOfferController" || controllerName === "POSInvoiceController") && lowerId === "gridcontainer"
+                                                  ? (() => {
+                                                    const seenH = new Set<string>();
+                                                    return matchedCols.filter((c) => {
+                                                      const hKey = String(c.header || c.field || "").trim().toLowerCase();
+                                                      if (seenH.has(hKey)) return false;
+                                                      seenH.add(hKey);
+                                                      return true;
+                                                    });
+                                                  })()
+                                                  : matchedCols;
         const gridRows: any[] =
           isSReportCtrl
             ? resolveReportGridRows(pathname, elId || "gridContainer", scope)
@@ -12795,48 +13734,48 @@ export const QuantoTemplatePage: React.FC = () => {
                         : lowerId === "gridwalikincontainer"
                           ? scope.WalkinHourlyList || []
                           : scope.SearchResult || []
-                    : ANALYTICAL_CONTROLLER_NAMES.has(controllerName)
-                      ? resolveAnalyticalGridRows(controllerName, lowerId, scope)
-              : (controllerName === "LRInvoiceItemsController" && lowerId === "gridlist") ||
-                (controllerName === "LRPOGrnController" && lowerId === "gridlist") ||
-                (controllerName === "BarcodeController" && lowerId === "gridlist") ||
-                (controllerName === "DirectEntryController" && lowerId === "editablegrid")
-                ? (scope.Invoice?.Lrinvoiceitems || []).map((li: any) => ({
-                  ...li,
-                  ...(li.Details || {}),
-                  productname: li.productname || li.Details?.productname || "",
-                  grossLineAmount:
-                    li.grossLineAmount !== undefined
-                      ? li.grossLineAmount
-                      : round2(Number(li.amount || 0) + Number(li.purchasetotaldiscount || 0)),
-                }))
-                : controllerName === "IssueLRController" && lowerId === "gridcontainer"
-                  ? scope.IssueLR?.lrissuelist || []
-                  : controllerName === "SalesInboxController" && lowerId === "gridbilllistcontainer"
-                    ? scope.HandOverList || []
-                    : controllerName === "SalesInboxController" && lowerId === "gridbillhandedcontainer"
-                      ? []
-                      : controllerName === "OutwardsController" && lowerId === "sourcegrid"
-                        ? scope.SearchResults || []
-                        : controllerName === "OutwardsController" && lowerId === "destinationgrid"
-                          ? scope.OutWards?.items || []
-                          : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
-                            ? scope.PurchaseReturn?.Lrinvoicereturnitems || []
-                            : lowerId.includes("additionalcharge")
-                              ? scope.CurrentBill?.additionalchargeslist || []
-                              : lowerId.includes("invoicedetail")
-                                ? scope.ProductList || []
-                                : lowerId.includes("tax")
-                                  ? scope.TaxList || []
-                                  : lowerId.includes("order")
-                                    ? scope.OrderItems || scope.Items || []
-                                    : lowerId.includes("lastbill")
-                                      ? scope.lastBills || []
-                                      : controllerName === "SalesOfferController" ||
-                                        controllerName === "POSInvoiceController" ||
-                                        controllerName === "NonTextileSaleController"
-                                        ? scope.CurrentBill?.Billitems || scope.BillItems || []
-                                        : scope.SearchResult || scope.List || [];
+                      : ANALYTICAL_CONTROLLER_NAMES.has(controllerName)
+                        ? resolveAnalyticalGridRows(controllerName, lowerId, scope)
+                        : (controllerName === "LRInvoiceItemsController" && lowerId === "gridlist") ||
+                          (controllerName === "LRPOGrnController" && lowerId === "gridlist") ||
+                          (controllerName === "BarcodeController" && lowerId === "gridlist") ||
+                          (controllerName === "DirectEntryController" && lowerId === "editablegrid")
+                          ? (scope.Invoice?.Lrinvoiceitems || []).map((li: any) => ({
+                            ...li,
+                            ...(li.Details || {}),
+                            productname: li.productname || li.Details?.productname || "",
+                            grossLineAmount:
+                              li.grossLineAmount !== undefined
+                                ? li.grossLineAmount
+                                : round2(Number(li.amount || 0) + Number(li.purchasetotaldiscount || 0)),
+                          }))
+                          : controllerName === "IssueLRController" && lowerId === "gridcontainer"
+                            ? scope.IssueLR?.lrissuelist || []
+                            : controllerName === "SalesInboxController" && lowerId === "gridbilllistcontainer"
+                              ? scope.HandOverList || []
+                              : controllerName === "SalesInboxController" && lowerId === "gridbillhandedcontainer"
+                                ? []
+                                : controllerName === "OutwardsController" && lowerId === "sourcegrid"
+                                  ? scope.SearchResults || []
+                                  : controllerName === "OutwardsController" && lowerId === "destinationgrid"
+                                    ? scope.OutWards?.items || []
+                                    : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
+                                      ? scope.PurchaseReturn?.Lrinvoicereturnitems || []
+                                      : lowerId.includes("additionalcharge")
+                                        ? scope.CurrentBill?.additionalchargeslist || []
+                                        : lowerId.includes("invoicedetail")
+                                          ? scope.ProductList || []
+                                          : lowerId.includes("tax")
+                                            ? scope.TaxList || []
+                                            : lowerId.includes("order")
+                                              ? scope.OrderItems || scope.Items || []
+                                              : lowerId.includes("lastbill")
+                                                ? scope.lastBills || []
+                                                : controllerName === "SalesOfferController" ||
+                                                  controllerName === "POSInvoiceController" ||
+                                                  controllerName === "NonTextileSaleController"
+                                                  ? scope.CurrentBill?.Billitems || scope.BillItems || []
+                                                  : scope.SearchResult || scope.List || [];
         const spFooterTotals =
           controllerName === "SupplierPaymentController"
             ? resolveSupplierPaymentFooterTotals(lowerId, gridRows)
@@ -12902,20 +13841,23 @@ export const QuantoTemplatePage: React.FC = () => {
                           ? false
                           : controllerName === "TrailBalanceController"
                             ? false
-                            : !(controllerName === "POSInvoiceController" && (lowerId === "gridcontainer" || lowerId === "additionalchargelist"))
+                            : !(
+                              (controllerName === "POSInvoiceController" && (lowerId === "gridcontainer" || lowerId === "additionalchargelist")) ||
+                              (controllerName === "SalesOfferController" && lowerId === "gridcontainer")
+                            )
               }
               selectedRowKeys={activeSelectedKeys}
               footerTotals={issueFooterTotals}
               emptyText={
                 controllerName === "SupplierPaymentController" ||
-                controllerName === "TransportPaymentController" ||
-                controllerName === "CustomerPaymentController" ||
-                controllerName === "VoucherController" ||
-                controllerName === "PettiCashManagementController" ||
-                controllerName === "ChequeBoxController" ||
-                controllerName === "DayBookController" ||
-                controllerName === "TrailBalanceController" ||
-                controllerName === "OpningBalanceController" ||
+                  controllerName === "TransportPaymentController" ||
+                  controllerName === "CustomerPaymentController" ||
+                  controllerName === "VoucherController" ||
+                  controllerName === "PettiCashManagementController" ||
+                  controllerName === "ChequeBoxController" ||
+                  controllerName === "DayBookController" ||
+                  controllerName === "TrailBalanceController" ||
+                  controllerName === "OpningBalanceController" ||
                   (controllerName === "IssueLRController" && lowerId === "gridcontainer") ||
                   (controllerName === "ReOrderController" && lowerId === "gridcontainer") ||
                   controllerName === "POSInvoiceController" ||
@@ -12971,12 +13913,12 @@ export const QuantoTemplatePage: React.FC = () => {
                         : controllerName === "TrailBalanceController" && lowerId === "gridcontainer"
                           ? ["grouping", "__filler"]
                           : controllerName === "IssueLRController" && lowerId === "gridcontainer"
-                          ? ["lrdate"]
-                          : controllerName === "SalesInboxController" && lowerId === "gridcontainer"
-                            ? ["billdate", "lrdate", "packedon"]
-                            : controllerName === "ReferencelistController" && lowerId === "gridcontainer"
-                              ? ["isactive", "action"]
-                              : undefined
+                            ? ["lrdate"]
+                            : controllerName === "SalesInboxController" && lowerId === "gridcontainer"
+                              ? ["billdate", "lrdate", "packedon"]
+                              : controllerName === "ReferencelistController" && lowerId === "gridcontainer"
+                                ? ["isactive", "action"]
+                                : undefined
               }
               allowFilterFields={
                 controllerName === "SupplierPaymentController" && lowerId === "gridinvoicecontainer"
@@ -12991,14 +13933,35 @@ export const QuantoTemplatePage: React.FC = () => {
               checkboxFields={
                 ((controllerName === "SupplierPaymentController" || controllerName === "TransportPaymentController") &&
                   lowerId === "gridinvoicecontainer") ||
-                (controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer")
+                  (controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer")
                   ? ["fullvalue"]
                   : controllerName === "ReferencelistController" && lowerId === "gridcontainer"
                     ? ["isactive"]
-                    : undefined
+                    : controllerName === "SplitBarcodeController"
+                      ? ["printselected"]
+                      : undefined
+              }
+              checkboxCheckedMap={
+                controllerName === "SplitBarcodeController"
+                  ? {
+                      printselected: (() => {
+                        const rows = Array.isArray(scope.SplitRows) ? scope.SplitRows : Array.isArray(scope.SearchResult) ? scope.SearchResult : [];
+                        return rows.length > 0 && rows.every((r: any) => Boolean(r?.printselected));
+                      })(),
+                    }
+                  : undefined
               }
               onCheckboxHeaderToggle={
-                controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
+                controllerName === "SplitBarcodeController"
+                  ? (_field, checked) => {
+                      setScope((prev) => {
+                        const rows = (Array.isArray(prev.SplitRows) ? prev.SplitRows : prev.SearchResult || []).map(
+                          (r: any) => ({ ...r, printselected: checked })
+                        );
+                        return { ...prev, SplitRows: rows, SearchResult: rows };
+                      });
+                    }
+                  : controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
                   ? (_field, checked) => {
                     setScope((prev) => {
                       const cp = prev.CustomerPayment || {};
@@ -13011,45 +13974,55 @@ export const QuantoTemplatePage: React.FC = () => {
                     });
                   }
                   : controllerName === "SupplierPaymentController" && lowerId === "gridinvoicecontainer"
-                  ? (_field, checked) => {
-                    setScope((prev) => {
-                      const updated = (prev.LoadPendinginvoice || []).map((row: any) => ({
-                        ...row,
-                        fullvalue: checked,
-                        settlementamount: checked
-                          ? round2(Number(row.totalamount || 0) - Number(row.tdsamount || 0) - Number(row.paidamount || 0) - Number(row.agentcommissionvalue || 0))
-                          : 0,
-                      }));
-                      const totals = computePendingTotals(updated);
-                      return {
-                        ...prev,
-                        LoadPendinginvoice: updated,
-                        ...totals,
-                        SupplierPayment: { ...(prev.SupplierPayment || {}), adjustableamount: totals.adjustableamount },
-                      };
-                    });
-                  }
-                  : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
                     ? (_field, checked) => {
                       setScope((prev) => {
                         const updated = (prev.LoadPendinginvoice || []).map((row: any) => ({
                           ...row,
                           fullvalue: checked,
-                          settlementamount: checked ? Math.max(0, round2(Number(row.totalamount || 0) - Number(row.paidamount || 0))) : 0,
+                          settlementamount: checked
+                            ? round2(Number(row.totalamount || 0) - Number(row.tdsamount || 0) - Number(row.paidamount || 0) - Number(row.agentcommissionvalue || 0))
+                            : 0,
                         }));
-                        const totals = computeTransportPendingTotals(updated, prev.TransportPayment?.hastds ? prev.TransportPayment?.tdspercentage : 0);
+                        const totals = computePendingTotals(updated);
                         return {
                           ...prev,
                           LoadPendinginvoice: updated,
                           ...totals,
-                          TransportPayment: { ...(prev.TransportPayment || {}), adjustableamount: totals.adjustableamount },
+                          SupplierPayment: { ...(prev.SupplierPayment || {}), adjustableamount: totals.adjustableamount },
                         };
                       });
                     }
-                    : undefined
+                    : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
+                      ? (_field, checked) => {
+                        setScope((prev) => {
+                          const updated = (prev.LoadPendinginvoice || []).map((row: any) => ({
+                            ...row,
+                            fullvalue: checked,
+                            settlementamount: checked ? Math.max(0, round2(Number(row.totalamount || 0) - Number(row.paidamount || 0))) : 0,
+                          }));
+                          const totals = computeTransportPendingTotals(updated, prev.TransportPayment?.hastds ? prev.TransportPayment?.tdspercentage : 0);
+                          return {
+                            ...prev,
+                            LoadPendinginvoice: updated,
+                            ...totals,
+                            TransportPayment: { ...(prev.TransportPayment || {}), adjustableamount: totals.adjustableamount },
+                          };
+                        });
+                      }
+                      : undefined
               }
               onCheckboxCellToggle={
-                controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
+                controllerName === "SplitBarcodeController"
+                  ? (rowIdx, _field, checked) => {
+                      setScope((prev) => {
+                        const rows = [...(Array.isArray(prev.SplitRows) ? prev.SplitRows : prev.SearchResult || [])];
+                        if (rows[rowIdx]) {
+                          rows[rowIdx] = { ...rows[rowIdx], printselected: checked };
+                        }
+                        return { ...prev, SplitRows: rows, SearchResult: rows };
+                      });
+                    }
+                  : controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
                   ? (rowIdx, _field, checked) => {
                     setScope((prev) => {
                       const cp = prev.CustomerPayment || {};
@@ -13063,283 +14036,344 @@ export const QuantoTemplatePage: React.FC = () => {
                     });
                   }
                   : controllerName === "SupplierPaymentController" && lowerId === "gridinvoicecontainer"
-                  ? (rowIdx, _field, checked) => {
-                    setScope((prev) => {
-                      const updated = [...(prev.LoadPendinginvoice || [])];
-                      const row = updated[rowIdx];
-                      if (!row) return prev;
-                      const maxAmt = round2(Number(row.totalamount || 0) - Number(row.tdsamount || 0) - Number(row.paidamount || 0) - Number(row.agentcommissionvalue || 0));
-                      updated[rowIdx] = { ...row, fullvalue: checked, settlementamount: checked ? maxAmt : 0 };
-                      const totals = computePendingTotals(updated);
-                      const nextAgent = checked && Number(row.agentid || 0) > 0 ? Number(row.agentid) : prev.SupplierPayment?.agentid || "";
-                      return {
-                        ...prev,
-                        LoadPendinginvoice: updated,
-                        ...totals,
-                        SupplierPayment: {
-                          ...(prev.SupplierPayment || {}),
-                          agentid: Number(prev.SupplierPayment?.id || 0) === 0 ? nextAgent : prev.SupplierPayment?.agentid,
-                          adjustableamount: totals.adjustableamount,
-                        },
-                      };
-                    });
-                  }
-                  : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
                     ? (rowIdx, _field, checked) => {
                       setScope((prev) => {
                         const updated = [...(prev.LoadPendinginvoice || [])];
                         const row = updated[rowIdx];
                         if (!row) return prev;
-                        const maxAmt = Math.max(0, round2(Number(row.totalamount || 0) - Number(row.paidamount || 0)));
+                        const maxAmt = round2(Number(row.totalamount || 0) - Number(row.tdsamount || 0) - Number(row.paidamount || 0) - Number(row.agentcommissionvalue || 0));
                         updated[rowIdx] = { ...row, fullvalue: checked, settlementamount: checked ? maxAmt : 0 };
-                        const totals = computeTransportPendingTotals(updated, prev.TransportPayment?.hastds ? prev.TransportPayment?.tdspercentage : 0);
+                        const totals = computePendingTotals(updated);
+                        const nextAgent = checked && Number(row.agentid || 0) > 0 ? Number(row.agentid) : prev.SupplierPayment?.agentid || "";
                         return {
                           ...prev,
                           LoadPendinginvoice: updated,
                           ...totals,
-                          TransportPayment: { ...(prev.TransportPayment || {}), adjustableamount: totals.adjustableamount },
+                          SupplierPayment: {
+                            ...(prev.SupplierPayment || {}),
+                            agentid: Number(prev.SupplierPayment?.id || 0) === 0 ? nextAgent : prev.SupplierPayment?.agentid,
+                            adjustableamount: totals.adjustableamount,
+                          },
                         };
                       });
                     }
-                    : controllerName === "ReferencelistController" && lowerId === "gridcontainer"
+                    : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
                       ? (rowIdx, _field, checked) => {
-                        const row = (scopeRef.current.SearchResult || [])[rowIdx];
-                        if (!row || Number(row.id || 0) <= 0) return;
                         setScope((prev) => {
-                          const updated = [...(prev.SearchResult || [])];
-                          if (updated[rowIdx]) {
-                            updated[rowIdx] = { ...updated[rowIdx], isactive: Boolean(checked), active: Boolean(checked) };
-                          }
-                          const next = { ...prev, SearchResult: updated, List: updated, ResultList: updated };
-                          scopeRef.current = next;
-                          return next;
+                          const updated = [...(prev.LoadPendinginvoice || [])];
+                          const row = updated[rowIdx];
+                          if (!row) return prev;
+                          const maxAmt = Math.max(0, round2(Number(row.totalamount || 0) - Number(row.paidamount || 0)));
+                          updated[rowIdx] = { ...row, fullvalue: checked, settlementamount: checked ? maxAmt : 0 };
+                          const totals = computeTransportPendingTotals(updated, prev.TransportPayment?.hastds ? prev.TransportPayment?.tdspercentage : 0);
+                          return {
+                            ...prev,
+                            LoadPendinginvoice: updated,
+                            ...totals,
+                            TransportPayment: { ...(prev.TransportPayment || {}), adjustableamount: totals.adjustableamount },
+                          };
                         });
-                        apiClient
-                          .quantoService("ReferencelistService", "Save", {
-                            Item: {
-                              id: Number(row.id),
-                              type: row.type || scopeRef.current.domaintype || "",
-                              code: row.code || "",
-                              name: row.name || "",
-                              sortingindex: Number(row.sortingindex || 0),
-                              isactive: Boolean(checked),
-                            },
-                          })
-                          .then(() => {
-                            refCache.delete(String(row.type || scopeRef.current.domaintype || "").toUpperCase());
-                            notify(`Attribute '${row.name}' ${checked ? "activated" : "deactivated"}.`, "success");
-                            void fetchReferencelistRows(scopeRef.current, setScope, setGridLoading, notify);
-                          })
-                          .catch((err: any) => {
-                            setScope((prev) => {
-                              const reverted = [...(prev.SearchResult || [])];
-                              if (reverted[rowIdx]) {
-                                reverted[rowIdx] = { ...reverted[rowIdx], isactive: !Boolean(checked), active: !Boolean(checked) };
-                              }
-                              return { ...prev, SearchResult: reverted, List: reverted, ResultList: reverted };
-                            });
-                            notify(err?.message || "Failed to update active status.", "error");
-                          });
                       }
-                      : undefined
+                      : controllerName === "ReferencelistController" && lowerId === "gridcontainer"
+                        ? (rowIdx, _field, checked) => {
+                          const row = (scopeRef.current.SearchResult || [])[rowIdx];
+                          if (!row || Number(row.id || 0) <= 0) return;
+                          setScope((prev) => {
+                            const updated = [...(prev.SearchResult || [])];
+                            if (updated[rowIdx]) {
+                              updated[rowIdx] = { ...updated[rowIdx], isactive: Boolean(checked), active: Boolean(checked) };
+                            }
+                            const next = { ...prev, SearchResult: updated, List: updated, ResultList: updated };
+                            scopeRef.current = next;
+                            return next;
+                          });
+                          apiClient
+                            .quantoService("ReferencelistService", "Save", {
+                              Item: {
+                                id: Number(row.id),
+                                type: row.type || scopeRef.current.domaintype || "",
+                                code: row.code || "",
+                                name: row.name || "",
+                                sortingindex: Number(row.sortingindex || 0),
+                                isactive: Boolean(checked),
+                              },
+                            })
+                            .then(() => {
+                              refCache.delete(String(row.type || scopeRef.current.domaintype || "").toUpperCase());
+                              notify(`Attribute '${row.name}' ${checked ? "activated" : "deactivated"}.`, "success");
+                              void fetchReferencelistRows(scopeRef.current, setScope, setGridLoading, notify);
+                            })
+                            .catch((err: any) => {
+                              setScope((prev) => {
+                                const reverted = [...(prev.SearchResult || [])];
+                                if (reverted[rowIdx]) {
+                                  reverted[rowIdx] = { ...reverted[rowIdx], isactive: !Boolean(checked), active: !Boolean(checked) };
+                                }
+                                return { ...prev, SearchResult: reverted, List: reverted, ResultList: reverted };
+                              });
+                              notify(err?.message || "Failed to update active status.", "error");
+                            });
+                        }
+                        : undefined
               }
               editableFields={
                 controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
                   ? ["settlementamount", "discountamount"]
                   : controllerName === "SupplierPaymentController" && lowerId === "gridinvoicecontainer"
-                  ? ["settlementamount"]
-                  : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
-                    ? ["settlementamount", "discountamount"]
-                    : controllerName === "SupplierPaymentController" && lowerId === "gridsupplierpaymentinvoices"
-                      ? ["discountamountpercent", "discountamount"]
-                      : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
-                        ? ["designid", "qty", "rate", "discountpercentage", "taxpercentage", "discount"]
-                        : controllerName === "AddOnsController" && lowerId === "gridproducts"
-                          ? ["margin", "mstock"]
-                          : controllerName === "ReOrderController" && lowerId === "configcontainer"
-                            ? ["minro", "maxro"]
-                            : controllerName === "PurchaseBudgetController" && lowerId === "gridcontainer"
-                              ? ["budget"]
-                              : controllerName === "PurchaseBudgetController" && lowerId === "prdcontainer"
-                                ? ["value", "percentage"]
-                                : ["iqty"]
+                    ? ["settlementamount"]
+                    : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
+                      ? ["settlementamount", "discountamount"]
+                      : controllerName === "SupplierPaymentController" && lowerId === "gridsupplierpaymentinvoices"
+                        ? ["discountamountpercent", "discountamount"]
+                        : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
+                          ? ["designid", "qty", "rate", "discountpercentage", "taxpercentage", "discount"]
+                          : controllerName === "AddOnsController" && lowerId === "gridproducts"
+                            ? ["margin", "mstock"]
+                            : controllerName === "ReOrderController" && lowerId === "configcontainer"
+                              ? ["minro", "maxro"]
+                              : controllerName === "PurchaseBudgetController" && lowerId === "gridcontainer"
+                                ? ["budget"]
+                                : controllerName === "PurchaseBudgetController" && lowerId === "prdcontainer"
+                                  ? ["value", "percentage"]
+                                  : controllerName === "StockAdjustmentController"
+                                    ? ["addless"]
+                                    : controllerName === "SplitBarcodeController"
+                                      ? ["margin", "mrp"]
+                                      : ["iqty"]
               }
+              editOnlySelectedRows={controllerName === "StockAdjustmentController"}
               onCellEdit={
-                controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
+                controllerName === "SplitBarcodeController"
                   ? (rowIdx, field, val) => {
-                    setScope((prev) => {
-                      const cp = prev.CustomerPayment || {};
-                      const updated = [...(prev.LoadPendinginvoice || [])];
-                      const row = updated[rowIdx];
-                      if (!row) return prev;
-                      const bal = Math.max(0, round2(Number(row.receivable || 0) - Number(row.paid || 0)));
-                      const nextRow = { ...row, [field]: val === "" ? "" : Math.max(0, Number(val) || 0) };
-                      const dNum = Number(nextRow.discountamount || 0) || 0;
-                      let sNum = Number(nextRow.settlementamount || 0) || 0;
-                      if (sNum > bal - dNum) sNum = Math.max(0, round2(bal - dNum));
-                      nextRow.settlementamount = val === "" && field === "settlementamount" ? "" : sNum;
-                      nextRow.fullvalue = sNum > 0;
-                      updated[rowIdx] = nextRow;
-                      const totals = computeCustomerCollectionTotals(updated, Boolean(cp.hastds), Boolean(cp.tdsexclusive), cp.tdspercentage);
-                      return { ...prev, LoadPendinginvoice: updated, ...totals };
-                    });
-                  }
-                  : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
-                  ? (rowIdx, field, val) => {
-                    setScope((prev) => {
-                      const updated = [...(prev.LoadPendinginvoice || [])];
-                      const row = updated[rowIdx];
-                      if (!row) return prev;
-                      const maxAmt = Math.max(0, round2(Number(row.totalamount || 0) - Number(row.paidamount || 0)));
-                      const nextRow = { ...row, [field]: val === "" ? "" : Math.max(0, Number(val) || 0) };
-                      const sNum = Number(nextRow.settlementamount || 0) || 0;
-                      const dNum = Number(nextRow.discountamount || 0) || 0;
-                      if (sNum + dNum > maxAmt) {
-                        nextRow.settlementamount = Math.max(0, round2(maxAmt - dNum));
-                      }
-                      nextRow.fullvalue = Number(nextRow.settlementamount || 0) > 0;
-                      updated[rowIdx] = nextRow;
-                      const totals = computeTransportPendingTotals(updated, prev.TransportPayment?.hastds ? prev.TransportPayment?.tdspercentage : 0);
-                      return {
-                        ...prev,
-                        LoadPendinginvoice: updated,
-                        ...totals,
-                        TransportPayment: { ...(prev.TransportPayment || {}), adjustableamount: totals.adjustableamount },
-                      };
-                    });
-                  }
-                  : controllerName === "SupplierPaymentController" && lowerId === "gridinvoicecontainer"
-                  ? (rowIdx, _field, val) => {
-                    setScope((prev) => {
-                      const updated = [...(prev.LoadPendinginvoice || [])];
-                      const row = updated[rowIdx];
-                      if (!row) return prev;
-                      const maxAmt = round2(Number(row.totalamount || 0) - Number(row.tdsamount || 0) - Number(row.paidamount || 0) - Number(row.agentcommissionvalue || 0));
-                      let numVal = val === "" ? 0 : Math.max(0, Number(val) || 0);
-                      if (numVal > maxAmt) numVal = maxAmt;
-                      updated[rowIdx] = { ...row, settlementamount: val === "" ? "" : numVal, fullvalue: numVal > 0 };
-                      const totals = computePendingTotals(updated);
-                      return {
-                        ...prev,
-                        LoadPendinginvoice: updated,
-                        ...totals,
-                        SupplierPayment: { ...(prev.SupplierPayment || {}), adjustableamount: totals.adjustableamount },
-                      };
-                    });
-                  }
-                  : controllerName === "SupplierPaymentController" && lowerId === "gridsupplierpaymentinvoices"
-                    ? (rowIdx, field, val) => {
                       setScope((prev) => {
-                        const sp = prev.SupplierPayment || {};
-                        const list = [...(sp.Supplierpaymentinvoice || [])];
-                        const row = list[rowIdx];
-                        if (!row) return prev;
-                        const amt = Number(row.paidamount || 0);
-                        if (field.toLowerCase() === "discountamountpercent") {
-                          const pct = parseFloat(val) || 0;
-                          list[rowIdx] = {
-                            ...row,
-                            discountamountpercent: val === "" ? "" : pct,
-                            discountamount: pct === 0 ? 0 : Math.round((amt * pct) / 100),
+                        const rows = [...(Array.isArray(prev.SplitRows) ? prev.SplitRows : prev.SearchResult || [])];
+                        const target = rows[rowIdx];
+                        if (!target) return prev;
+                        if (field.toLowerCase() === "margin") {
+                          const raw = String(val ?? "").trim();
+                          const origMrp = Number(target.orig_mrp ?? target.mrp ?? target.sellingprice ?? target.price ?? 0);
+                          const pct = raw === "" || raw === "-" ? 0 : Number(raw);
+                          const safePct = Number.isFinite(pct) ? pct : 0;
+                          const changedMrp = Math.round(origMrp * (1 + safePct / 100) * 100) / 100;
+                          rows[rowIdx] = {
+                            ...target,
+                            orig_mrp: origMrp,
+                            margin: raw === "" || raw === "-" ? raw : safePct,
+                            mrp: changedMrp,
+                          };
+                        } else if (field.toLowerCase() === "mrp") {
+                          const raw = String(val ?? "").trim();
+                          const origMrp = Number(target.orig_mrp ?? target.mrp ?? target.sellingprice ?? target.price ?? 0);
+                          const parsed = raw === "" ? "" : Number(raw);
+                          rows[rowIdx] = {
+                            ...target,
+                            orig_mrp: origMrp,
+                            mrp: raw === "" ? "" : Number.isFinite(parsed) ? parsed : target.mrp,
                           };
                         } else {
-                          const dAmt = parseFloat(val) || 0;
-                          list[rowIdx] = {
-                            ...row,
-                            discountamount: val === "" ? "" : dAmt,
-                            discountamountpercent: amt > 0 ? round2((dAmt / amt) * 100) : 0,
-                          };
+                          rows[rowIdx] = { ...target, [field]: val };
                         }
-                        const totals = computePaymentFormTotals(list, sp.tdspercentage);
-                        return { ...prev, SupplierPayment: { ...sp, Supplierpaymentinvoice: list }, ...totals };
+                        return { ...prev, SplitRows: rows, SearchResult: rows };
                       });
                     }
-                    : controllerName === "AddOnsController" && lowerId === "gridproducts"
+                  : controllerName === "StockAdjustmentController"
+                  ? (rowIdx, field, val) => {
+                    setScope((prev) => {
+                      const rows = Array.isArray(prev.SearchResult) ? [...prev.SearchResult] : [];
+                      const target = rows[rowIdx];
+                      if (!target) return prev;
+                      if (field.toLowerCase() === "addless") {
+                        const rawStr = String(val ?? "").trim();
+                        const origQty = Number(target.orig_qty ?? target.qty ?? 0);
+                        const numVal = rawStr === "" || rawStr === "-" ? 0 : Number(rawStr);
+                        const safeAdj = Number.isFinite(numVal) ? numVal : 0;
+                        const nextStock = Math.round((origQty + safeAdj) * 10000) / 10000;
+                        rows[rowIdx] = {
+                          ...target,
+                          addless: rawStr === "" || rawStr === "-" ? rawStr : safeAdj,
+                          stock: nextStock,
+                        };
+                      } else {
+                        rows[rowIdx] = { ...target, [field]: val };
+                      }
+                      return { ...prev, SearchResult: rows, StockResult: rows };
+                    });
+                  }
+                  : controllerName === "CustomerPaymentController" && lowerId === "pendingcontainer"
+                    ? (rowIdx, field, val) => {
+                      setScope((prev) => {
+                        const cp = prev.CustomerPayment || {};
+                        const updated = [...(prev.LoadPendinginvoice || [])];
+                        const row = updated[rowIdx];
+                        if (!row) return prev;
+                        const bal = Math.max(0, round2(Number(row.receivable || 0) - Number(row.paid || 0)));
+                        const nextRow = { ...row, [field]: val === "" ? "" : Math.max(0, Number(val) || 0) };
+                        const dNum = Number(nextRow.discountamount || 0) || 0;
+                        let sNum = Number(nextRow.settlementamount || 0) || 0;
+                        if (sNum > bal - dNum) sNum = Math.max(0, round2(bal - dNum));
+                        nextRow.settlementamount = val === "" && field === "settlementamount" ? "" : sNum;
+                        nextRow.fullvalue = sNum > 0;
+                        updated[rowIdx] = nextRow;
+                        const totals = computeCustomerCollectionTotals(updated, Boolean(cp.hastds), Boolean(cp.tdsexclusive), cp.tdspercentage);
+                        return { ...prev, LoadPendinginvoice: updated, ...totals };
+                      });
+                    }
+                    : controllerName === "TransportPaymentController" && lowerId === "gridinvoicecontainer"
                       ? (rowIdx, field, val) => {
                         setScope((prev) => {
-                          const list = Array.isArray(prev.margintargetdata) ? [...prev.margintargetdata] : [];
-                          if (!list[rowIdx]) return prev;
-                          list[rowIdx] = { ...list[rowIdx], [field]: val };
-                          return { ...prev, margintargetdata: list };
+                          const updated = [...(prev.LoadPendinginvoice || [])];
+                          const row = updated[rowIdx];
+                          if (!row) return prev;
+                          const maxAmt = Math.max(0, round2(Number(row.totalamount || 0) - Number(row.paidamount || 0)));
+                          const nextRow = { ...row, [field]: val === "" ? "" : Math.max(0, Number(val) || 0) };
+                          const sNum = Number(nextRow.settlementamount || 0) || 0;
+                          const dNum = Number(nextRow.discountamount || 0) || 0;
+                          if (sNum + dNum > maxAmt) {
+                            nextRow.settlementamount = Math.max(0, round2(maxAmt - dNum));
+                          }
+                          nextRow.fullvalue = Number(nextRow.settlementamount || 0) > 0;
+                          updated[rowIdx] = nextRow;
+                          const totals = computeTransportPendingTotals(updated, prev.TransportPayment?.hastds ? prev.TransportPayment?.tdspercentage : 0);
+                          return {
+                            ...prev,
+                            LoadPendinginvoice: updated,
+                            ...totals,
+                            TransportPayment: { ...(prev.TransportPayment || {}), adjustableamount: totals.adjustableamount },
+                          };
                         });
                       }
-                      : controllerName === "OutwardsController" && lowerId === "destinationgrid" && scope.OutWards?.cansave
-                        ? (rowIdx, field, val) => {
+                      : controllerName === "SupplierPaymentController" && lowerId === "gridinvoicecontainer"
+                        ? (rowIdx, _field, val) => {
                           setScope((prev) => {
-                            const list = Array.isArray(prev.OutWards?.items) ? [...prev.OutWards.items] : [];
-                            if (!list[rowIdx]) return prev;
-                            list[rowIdx] = { ...list[rowIdx], [field]: val === "" ? "" : Number(val) };
-                            return { ...prev, OutWards: { ...(prev.OutWards || {}), items: list } };
+                            const updated = [...(prev.LoadPendinginvoice || [])];
+                            const row = updated[rowIdx];
+                            if (!row) return prev;
+                            const maxAmt = round2(Number(row.totalamount || 0) - Number(row.tdsamount || 0) - Number(row.paidamount || 0) - Number(row.agentcommissionvalue || 0));
+                            let numVal = val === "" ? 0 : Math.max(0, Number(val) || 0);
+                            if (numVal > maxAmt) numVal = maxAmt;
+                            updated[rowIdx] = { ...row, settlementamount: val === "" ? "" : numVal, fullvalue: numVal > 0 };
+                            const totals = computePendingTotals(updated);
+                            return {
+                              ...prev,
+                              LoadPendinginvoice: updated,
+                              ...totals,
+                              SupplierPayment: { ...(prev.SupplierPayment || {}), adjustableamount: totals.adjustableamount },
+                            };
                           });
                         }
-                        : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
+                        : controllerName === "SupplierPaymentController" && lowerId === "gridsupplierpaymentinvoices"
                           ? (rowIdx, field, val) => {
                             setScope((prev) => {
-                              const curPr = prev.PurchaseReturn || {};
-                              const list = Array.isArray(curPr.Lrinvoicereturnitems) ? [...curPr.Lrinvoicereturnitems] : [];
-                              if (!list[rowIdx]) return prev;
-                              const parsedVal = field === "designid" ? String(val) : val === "" ? "" : Number(val);
-                              list[rowIdx] = { ...list[rowIdx], [field]: parsedVal };
-                              const nextPr = recomputePurchaseReturnState(
-                                list,
-                                curPr,
-                                prev.PurchaseTax || [],
-                                field === "discount" ? rowIdx : -1
-                              );
-                              return { ...prev, PurchaseReturn: nextPr };
+                              const sp = prev.SupplierPayment || {};
+                              const list = [...(sp.Supplierpaymentinvoice || [])];
+                              const row = list[rowIdx];
+                              if (!row) return prev;
+                              const amt = Number(row.paidamount || 0);
+                              if (field.toLowerCase() === "discountamountpercent") {
+                                const pct = parseFloat(val) || 0;
+                                list[rowIdx] = {
+                                  ...row,
+                                  discountamountpercent: val === "" ? "" : pct,
+                                  discountamount: pct === 0 ? 0 : Math.round((amt * pct) / 100),
+                                };
+                              } else {
+                                const dAmt = parseFloat(val) || 0;
+                                list[rowIdx] = {
+                                  ...row,
+                                  discountamount: val === "" ? "" : dAmt,
+                                  discountamountpercent: amt > 0 ? round2((dAmt / amt) * 100) : 0,
+                                };
+                              }
+                              const totals = computePaymentFormTotals(list, sp.tdspercentage);
+                              return { ...prev, SupplierPayment: { ...sp, Supplierpaymentinvoice: list }, ...totals };
                             });
                           }
-                          : controllerName === "ReOrderController" && lowerId === "configcontainer"
+                          : controllerName === "AddOnsController" && lowerId === "gridproducts"
                             ? (rowIdx, field, val) => {
                               setScope((prev) => {
-                                const rules = [...(prev.ReOrder?.rules || [])];
-                                const activeList = rules.filter((r: any) => !r.isdeleted);
-                                const target = activeList[rowIdx];
-                                if (!target) return prev;
-                                const realIdx = rules.indexOf(target);
-                                if (realIdx >= 0) rules[realIdx] = { ...target, [field]: Number(val) || 0 };
-                                return { ...prev, ReOrder: { ...(prev.ReOrder || {}), rules } };
+                                const list = Array.isArray(prev.margintargetdata) ? [...prev.margintargetdata] : [];
+                                if (!list[rowIdx]) return prev;
+                                list[rowIdx] = { ...list[rowIdx], [field]: val };
+                                return { ...prev, margintargetdata: list };
                               });
                             }
-                            : controllerName === "PurchaseBudgetController" && lowerId === "gridcontainer"
+                            : controllerName === "OutwardsController" && lowerId === "destinationgrid" && scope.OutWards?.cansave
                               ? (rowIdx, field, val) => {
                                 setScope((prev) => {
-                                  const list = [...(prev.TotalEmployees || [])];
+                                  const list = Array.isArray(prev.OutWards?.items) ? [...prev.OutWards.items] : [];
                                   if (!list[rowIdx]) return prev;
-                                  list[rowIdx] = { ...list[rowIdx], [field]: Number(val) || 0, modified: true };
-                                  return {
-                                    ...prev,
-                                    TotalEmployees: list,
-                                    ModifiedCount: list.filter((e: any) => e.modified).length,
-                                  };
+                                  list[rowIdx] = { ...list[rowIdx], [field]: val === "" ? "" : Number(val) };
+                                  return { ...prev, OutWards: { ...(prev.OutWards || {}), items: list } };
                                 });
                               }
-                              : controllerName === "PurchaseBudgetController" && lowerId === "prdcontainer"
+                              : controllerName === "PurchaseReturnController" && lowerId === "gridcontaineritems"
                                 ? (rowIdx, field, val) => {
                                   setScope((prev) => {
-                                    const emp = prev.CurrentEmployee;
-                                    if (!emp) return prev;
-                                    const bList = [...(emp.budgets || [])];
-                                    if (!bList[rowIdx]) return prev;
-                                    const num = Number(val) || 0;
-                                    const bTotal = Number(emp.budget || 0);
-                                    if (field === "value") {
-                                      bList[rowIdx] = { ...bList[rowIdx], value: num, percentage: bTotal > 0 ? Number(((num / bTotal) * 100).toFixed(2)) : bList[rowIdx].percentage };
-                                    } else {
-                                      bList[rowIdx] = { ...bList[rowIdx], percentage: num, value: bTotal > 0 ? Math.round((bTotal * num) / 100) : bList[rowIdx].value };
-                                    }
-                                    const alloted = bList.reduce((s: number, b: any) => s + (Number(b.value) || 0), 0);
-                                    const nextEmp = { ...emp, budgets: bList, alloted, modified: true };
-                                    const nextAll = (prev.TotalEmployees || []).map((e: any) => (e.employeeid === nextEmp.employeeid ? nextEmp : e));
-                                    return {
-                                      ...prev,
-                                      CurrentEmployee: nextEmp,
-                                      TotalEmployees: nextAll,
-                                      ModifiedCount: nextAll.filter((e: any) => e.modified).length,
-                                    };
+                                    const curPr = prev.PurchaseReturn || {};
+                                    const list = Array.isArray(curPr.Lrinvoicereturnitems) ? [...curPr.Lrinvoicereturnitems] : [];
+                                    if (!list[rowIdx]) return prev;
+                                    const parsedVal = field === "designid" ? String(val) : val === "" ? "" : Number(val);
+                                    list[rowIdx] = { ...list[rowIdx], [field]: parsedVal };
+                                    const nextPr = recomputePurchaseReturnState(
+                                      list,
+                                      curPr,
+                                      prev.PurchaseTax || [],
+                                      field === "discount" ? rowIdx : -1
+                                    );
+                                    return { ...prev, PurchaseReturn: nextPr };
                                   });
                                 }
-                                : undefined
+                                : controllerName === "ReOrderController" && lowerId === "configcontainer"
+                                  ? (rowIdx, field, val) => {
+                                    setScope((prev) => {
+                                      const rules = [...(prev.ReOrder?.rules || [])];
+                                      const activeList = rules.filter((r: any) => !r.isdeleted);
+                                      const target = activeList[rowIdx];
+                                      if (!target) return prev;
+                                      const realIdx = rules.indexOf(target);
+                                      if (realIdx >= 0) rules[realIdx] = { ...target, [field]: Number(val) || 0 };
+                                      return { ...prev, ReOrder: { ...(prev.ReOrder || {}), rules } };
+                                    });
+                                  }
+                                  : controllerName === "PurchaseBudgetController" && lowerId === "gridcontainer"
+                                    ? (rowIdx, field, val) => {
+                                      setScope((prev) => {
+                                        const list = [...(prev.TotalEmployees || [])];
+                                        if (!list[rowIdx]) return prev;
+                                        list[rowIdx] = { ...list[rowIdx], [field]: Number(val) || 0, modified: true };
+                                        return {
+                                          ...prev,
+                                          TotalEmployees: list,
+                                          ModifiedCount: list.filter((e: any) => e.modified).length,
+                                        };
+                                      });
+                                    }
+                                    : controllerName === "PurchaseBudgetController" && lowerId === "prdcontainer"
+                                      ? (rowIdx, field, val) => {
+                                        setScope((prev) => {
+                                          const emp = prev.CurrentEmployee;
+                                          if (!emp) return prev;
+                                          const bList = [...(emp.budgets || [])];
+                                          if (!bList[rowIdx]) return prev;
+                                          const num = Number(val) || 0;
+                                          const bTotal = Number(emp.budget || 0);
+                                          if (field === "value") {
+                                            bList[rowIdx] = { ...bList[rowIdx], value: num, percentage: bTotal > 0 ? Number(((num / bTotal) * 100).toFixed(2)) : bList[rowIdx].percentage };
+                                          } else {
+                                            bList[rowIdx] = { ...bList[rowIdx], percentage: num, value: bTotal > 0 ? Math.round((bTotal * num) / 100) : bList[rowIdx].value };
+                                          }
+                                          const alloted = bList.reduce((s: number, b: any) => s + (Number(b.value) || 0), 0);
+                                          const nextEmp = { ...emp, budgets: bList, alloted, modified: true };
+                                          const nextAll = (prev.TotalEmployees || []).map((e: any) => (e.employeeid === nextEmp.employeeid ? nextEmp : e));
+                                          return {
+                                            ...prev,
+                                            CurrentEmployee: nextEmp,
+                                            TotalEmployees: nextAll,
+                                            ModifiedCount: nextAll.filter((e: any) => e.modified).length,
+                                          };
+                                        });
+                                      }
+                                      : undefined
               }
               onSelectionChange={(keys, selected) => {
                 if (controllerName === "SupplierPaymentController" && lowerId === "gridsummarycontainer") {
@@ -13716,9 +14750,9 @@ export const QuantoTemplatePage: React.FC = () => {
               allExpanded={
                 controllerName === "TrailBalanceController"
                   ? (scope.RawTrialBalanceItems || []).some((r: any) => Number(r.itemlevel || 0) === 0) &&
-                    (scope.RawTrialBalanceItems || [])
-                      .filter((r: any) => Number(r.itemlevel || 0) === 0)
-                      .every((r: any) => Boolean(scope.ExpandedTrialBalanceIds?.[String(r.ledgerid ?? "")]))
+                  (scope.RawTrialBalanceItems || [])
+                    .filter((r: any) => Number(r.itemlevel || 0) === 0)
+                    .every((r: any) => Boolean(scope.ExpandedTrialBalanceIds?.[String(r.ledgerid ?? "")]))
                   : false
               }
               onHeaderToggleExpand={
@@ -14330,12 +15364,12 @@ export const QuantoTemplatePage: React.FC = () => {
           };
           const displayVal =
             controllerName === "SalesInboxController" ||
-            controllerName === "VoucherController" ||
-            controllerName === "PettiCashManagementController" ||
-            controllerName === "ChequeBoxController" ||
-            controllerName === "DayBookController" ||
-            controllerName === "TrailBalanceController" ||
-            controllerName === "TallyIntegrationController"
+              controllerName === "VoucherController" ||
+              controllerName === "PettiCashManagementController" ||
+              controllerName === "ChequeBoxController" ||
+              controllerName === "DayBookController" ||
+              controllerName === "TrailBalanceController" ||
+              controllerName === "TallyIntegrationController"
               ? (fromVal || toVal ? `${fmtSlash(fromVal) || "..."} - ${fmtSlash(toVal) || "..."}` : "")
               : (fromVal || toVal ? `${fromVal || "..."} → ${toVal || "..."}` : "");
           const isOpen = dateRangePopoverKey === keyPrefix;
@@ -14521,7 +15555,16 @@ export const QuantoTemplatePage: React.FC = () => {
                 const nextArr = [...arr];
                 const nextRow = setPath(nextArr[targetIdx] || {}, subPath, nextVal);
                 nextArr[targetIdx] = nextRow;
-                const next = setPath(prev, repMeta.listExpr, nextArr);
+                let next = setPath(prev, repMeta.listExpr, nextArr);
+                if (
+                  repMeta.listExpr === "ImportRows" &&
+                  subPath === "_selected" &&
+                  (controllerName === "ProductController" || controllerName === "SupplierController")
+                ) {
+                  const eligible = nextArr.filter((r: any) => !r._message && r._status !== "ok");
+                  const allChecked = eligible.length > 0 && eligible.every((r: any) => Boolean(r._selected));
+                  next = { ...next, SelectAll: allChecked };
+                }
                 scopeRef.current = next;
                 return next;
               });
@@ -14566,6 +15609,13 @@ export const QuantoTemplatePage: React.FC = () => {
               commitModelChange(e.target.value);
             };
           }
+        } else if (rawType === "file" && (elId === "supplierImportFile" || elId === "productImportFile")) {
+          props.onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+            const f = e.target.files?.[0];
+            if (f) {
+              invokeAction("OnFileSelected()", { ...localVars, __file: f });
+            }
+          };
         } else if (rawType !== "checkbox" && rawType !== "radio" && rawType !== "button" && rawType !== "submit") {
           const valAttr = el.getAttribute("value");
           if (valAttr !== null) {
@@ -14653,13 +15703,41 @@ export const QuantoTemplatePage: React.FC = () => {
             });
           }
           if (ngChange) invokeAction(ngChange, localVars);
+          if (
+            controllerName === "LRInvoiceItemsController" &&
+            ngModel === "ItemDetails.Details.sizeid" &&
+            [-2, -3, -4].includes(Number(nextVal))
+          ) {
+            invokeAction("findLastPrice(true)", localVars);
+          }
         };
         const selectFocusOnEnter = el.getAttribute("focusonenter");
+        const selectOnKeyEnter = el.getAttribute("onkeyenter");
         if (selectFocusOnEnter) props["data-focusonenter"] = selectFocusOnEnter;
         props.onKeyDown = (e: React.KeyboardEvent<HTMLSelectElement>) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            focusNextFormElement(e.currentTarget);
+            e.stopPropagation();
+            if (selectOnKeyEnter) {
+              if (ngModel) {
+                const rawVal = e.currentTarget.value;
+                const matched = parsedOpts.find((o) => String(o.value) === String(rawVal));
+                const resolvedVal = matched ? matched.value : rawVal;
+                scopeRef.current = setPath(scopeRef.current, ngModel, resolvedVal);
+              }
+              invokeAction(selectOnKeyEnter, localVars);
+              // If Jump/Cut/Size Group popup did not open, proceed to next field
+              const szVal = Number(e.currentTarget.value);
+              const isMultiSizeSelect =
+                controllerName === "LRInvoiceItemsController" &&
+                ngModel === "ItemDetails.Details.sizeid" &&
+                (szVal === -2 || szVal === -3 || szVal === -4);
+              if (!isMultiSizeSelect) {
+                focusNextFormElement(e.currentTarget);
+              }
+            } else {
+              focusNextFormElement(e.currentTarget);
+            }
           }
         };
         const rawPlaceholder = (el.getAttribute("select2") || "").trim();
@@ -14679,6 +15757,16 @@ export const QuantoTemplatePage: React.FC = () => {
               style={props.style}
               focusId={focusAttr || ngModel || undefined}
               focusOnEnter={selectFocusOnEnter || undefined}
+              onKeyEnter={
+                selectOnKeyEnter
+                  ? (chosenVal) => {
+                    if (ngModel) {
+                      scopeRef.current = setPath(scopeRef.current, ngModel, chosenVal);
+                    }
+                    invokeAction(selectOnKeyEnter, localVars);
+                  }
+                  : undefined
+              }
               onChange={(nextVal) => {
                 if (ngModel) {
                   scopeRef.current = setPath(scopeRef.current, ngModel, nextVal);
@@ -14695,21 +15783,21 @@ export const QuantoTemplatePage: React.FC = () => {
         }
         const selectPlaceholder =
           controllerName === "TransportPaymentController" ||
-          controllerName === "VoucherController" ||
-          controllerName === "PettiCashManagementController" ||
-          controllerName === "DayBookController" ||
-          controllerName === "TrailBalanceController" ||
-          controllerName === "PackBarcodeController" ||
-          controllerName === "StockAdjustmentController" ||
-          controllerName === "StoreTransactionController" ||
-          controllerName === "ReferencelistController" ||
-          (controllerName === "TallyIntegrationController" && ngModel !== "reporttype") ||
-          (controllerName === "OpningBalanceController" && ngModel === "OpeningBalance.ledgerid") ||
-          (controllerName === "ChequeBoxController" && ngModel !== "SearchCondition.status" && ngModel !== "ChequeBox.bankid") ||
-          (controllerName === "CustomerPaymentController" &&
-            ngModel !== "SearchPaymentCondition.customerid" &&
-            ngModel !== "CustomerPayment.receivedby") ||
-          (controllerName === "SupplierPaymentController" && !rawPlaceholder)
+            controllerName === "VoucherController" ||
+            controllerName === "PettiCashManagementController" ||
+            controllerName === "DayBookController" ||
+            controllerName === "TrailBalanceController" ||
+            controllerName === "PackBarcodeController" ||
+            controllerName === "StockAdjustmentController" ||
+            controllerName === "StoreTransactionController" ||
+            controllerName === "ReferencelistController" ||
+            (controllerName === "TallyIntegrationController" && ngModel !== "reporttype") ||
+            (controllerName === "OpningBalanceController" && ngModel === "OpeningBalance.ledgerid") ||
+            (controllerName === "ChequeBoxController" && ngModel !== "SearchCondition.status" && ngModel !== "ChequeBox.bankid") ||
+            (controllerName === "CustomerPaymentController" &&
+              ngModel !== "SearchPaymentCondition.customerid" &&
+              ngModel !== "CustomerPayment.receivedby") ||
+            (controllerName === "SupplierPaymentController" && !rawPlaceholder)
             ? ""
             : rawPlaceholder || "-- Select --";
         const omitEmptyOpt =
@@ -14797,11 +15885,11 @@ export const QuantoTemplatePage: React.FC = () => {
       }
       const fixedHeaderH =
         tag === "table" &&
-        (controllerName === "PackBarcodeController" ||
-          controllerName === "PromotionController" ||
-          controllerName === "SupplierController" ||
-          controllerName === "UserController" ||
-          (ANALYTICAL_CONTROLLER_NAMES.has(controllerName) && lowerElId === "stockanalyser"))
+          (controllerName === "PackBarcodeController" ||
+            controllerName === "PromotionController" ||
+            controllerName === "SupplierController" ||
+            controllerName === "UserController" ||
+            (ANALYTICAL_CONTROLLER_NAMES.has(controllerName) && lowerElId === "stockanalyser"))
           ? el.getAttribute("fixed-header")
           : null;
       if (fixedHeaderH) {
@@ -14938,8 +16026,12 @@ export const QuantoTemplatePage: React.FC = () => {
   // Active dialog DOM for ng-template popup
   const activeDialogElement = useMemo(() => {
     if (!activeDialogId || !ngTemplates[activeDialogId]) return null;
+    const rawTpl =
+      activeDialogId === "ChangeAttributeDialog"
+        ? ngTemplates[activeDialogId].replace(/\bparent\./g, "")
+        : ngTemplates[activeDialogId];
     const parser = new DOMParser();
-    const doc = parser.parseFromString(ngTemplates[activeDialogId], "text/html");
+    const doc = parser.parseFromString(rawTpl, "text/html");
     return doc.body;
   }, [activeDialogId, ngTemplates]);
 
@@ -15216,10 +16308,10 @@ export const QuantoTemplatePage: React.FC = () => {
                         salespurchaseledgers: lists.salespurchaseledgers,
                         ...(controllerName === "PettiCashManagementController"
                           ? {
-                              CashLedgers: isPettyCashType ? [...(prev.CashLedgers || []), saved] : prev.CashLedgers,
-                              ExpenseTypes: isPettyItemType ? [...(prev.ExpenseTypes || []), saved] : prev.ExpenseTypes,
-                              AllLedgers: isPettyCashType ? prev.AllLedgers : [...(prev.AllLedgers || []), saved],
-                            }
+                            CashLedgers: isPettyCashType ? [...(prev.CashLedgers || []), saved] : prev.CashLedgers,
+                            ExpenseTypes: isPettyItemType ? [...(prev.ExpenseTypes || []), saved] : prev.ExpenseTypes,
+                            AllLedgers: isPettyCashType ? prev.AllLedgers : [...(prev.AllLedgers || []), saved],
+                          }
                           : {}),
                         LedgerDialogOpen: false,
                       };

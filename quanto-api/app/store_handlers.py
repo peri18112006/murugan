@@ -101,6 +101,892 @@ def _product_stock_row(p: Product) -> Dict[str, Any]:
     }
 
 
+def _index_to_alpha_suffix(idx: int) -> str:
+    """Excel-style bijective alphabetical sequence: 0->A, 1->B, ..., 25->Z, 26->AA."""
+    n = int(idx)
+    if n < 0:
+        n = 0
+    chars: List[str] = []
+    while True:
+        chars.append(chr(ord("A") + (n % 26)))
+        n = (n // 26) - 1
+        if n < 0:
+            break
+    return "".join(reversed(chars))
+
+
+def _collect_all_barcodes_upper(db: Session) -> set[str]:
+    existing: set[str] = set()
+    for (pbc,) in db.query(Product.barcode).all():
+        if pbc and str(pbc).strip():
+            existing.add(str(pbc).strip().upper())
+    for rec in db.query(QuantoRecord).filter(QuantoRecord.service == "LrinvoiceService").all():
+        try:
+            inv_data = json.loads(rec.payload_json or "{}")
+        except Exception:
+            continue
+        for li in inv_data.get("Lrinvoiceitems") or []:
+            bc = str(li.get("barcode") or li.get("displaycode") or "").strip()
+            if bc:
+                existing.add(bc.upper())
+    for rec in db.query(QuantoRecord).filter(QuantoRecord.service == "SplitbarcodehistoryService").all():
+        try:
+            d = json.loads(rec.payload_json or "{}")
+        except Exception:
+            continue
+        for k in ("barcode", "newbarcode", "splitbarcode", "parentbarcode"):
+            v = str(d.get(k) or "").strip()
+            if v:
+                existing.add(v.upper())
+    return existing
+
+
+def _next_split_barcode(existing_upper: set[str], orig_bc: str) -> str:
+    base = str(orig_bc or "").strip()
+    idx = 0
+    while True:
+        suffix = _index_to_alpha_suffix(idx)
+        candidate = f"{base}{suffix}"
+        if candidate.upper() not in existing_upper:
+            return candidate
+        idx += 1
+
+
+def _resolve_item_available_qty(li: Dict[str, Any], prod: Product | None = None) -> float:
+    for k in ("rstock", "wstock", "available_qty"):
+        v = li.get(k)
+        if v is not None and str(v).strip() != "":
+            try:
+                return round(float(v), 4)
+            except Exception:
+                pass
+    for k in ("buyingqty", "qty"):
+        v = li.get(k)
+        if v is not None and str(v).strip() != "":
+            try:
+                return round(float(v), 4)
+            except Exception:
+                pass
+    if prod is not None:
+        return round(float(prod.stock_qty or 0), 4)
+    return 0.0
+
+
+def _barcode_item_to_split_row(li: Dict[str, Any], inv_data: Dict[str, Any], prod: Product | None) -> Dict[str, Any]:
+    bc = str(li.get("barcode") or li.get("displaycode") or (prod.barcode if prod else "") or "").strip()
+    avail = _resolve_item_available_qty(li, prod)
+    sell_price = float(_num(li.get("sellingprice") or li.get("finalprice") or (prod.selling_price if prod else 0), 0))
+    mrp_val = float(_num(li.get("mrp") or (prod.mrp if prod else sell_price), sell_price))
+    sale_disc = float(_num(li.get("salediscount") or li.get("discount"), 0))
+    cost_val = float(_num(li.get("basebuyingprice") or li.get("buyingprice") or li.get("costprice") or (prod.cost_price if prod else 0), 0))
+    det = li.get("Details") or {}
+    pid = int(_num(li.get("productid") or det.get("productid") or (prod.id if prod else 0), 0))
+    pname = str(li.get("productname") or det.get("productname") or (prod.name if prod else "") or "Product")
+    return {
+        "id": li.get("uniqueid") or li.get("id") or f"BC-{bc}",
+        "barcode": bc,
+        "parentbarcode": str(li.get("parentbarcode") or ""),
+        "productid": pid,
+        "productname": pname,
+        "productcode": str(li.get("productcode") or (prod.code if prod else "") or ""),
+        "pricetagname": str(li.get("pricetagname") or ""),
+        "sectionname": str(li.get("sectionname") or ""),
+        "brandname": str(li.get("brandname") or (prod.brand if prod else "") or ""),
+        "designid": str(li.get("designid") or ""),
+        "size": str(li.get("size") or li.get("sizename") or ""),
+        "colour": str(li.get("colour") or li.get("colorname") or ""),
+        "hsncode": str(li.get("hsncode") or (prod.hsn_code if prod else "") or ""),
+        "taxpercentage": float(_num(li.get("salestaxpercentage") or li.get("purchasetaxpercentage") or (prod.gst_rate if prod else 5), 5)),
+        "entrydate": str(li.get("createdon") or inv_data.get("entrydate") or inv_data.get("invoicedate") or _now_ddmmyyyy()),
+        "price": sell_price,
+        "sellingprice": sell_price,
+        "mrp": mrp_val,
+        "costprice": cost_val,
+        "buyingprice": cost_val,
+        "discount": sale_disc,
+        "salediscount": sale_disc,
+        "qty": avail,
+        "wstock": avail,
+        "rstock": avail,
+        "available_qty": avail,
+        "original_buyingqty": float(_num(li.get("original_buyingqty") or avail, avail)),
+        "splitqty": 1,
+        "splitpiece": 1,
+        "nprice": sell_price,
+        "npdiscount": 0,
+        "ndiscount": sale_disc,
+        "nfprice": round(sell_price - sale_disc, 2),
+        "is_split_barcode": bool(li.get("is_split_barcode")),
+        "split_suffix": str(li.get("split_suffix") or ""),
+        "invoiceno": str(inv_data.get("invoiceno") or inv_data.get("invoiceentryno") or ""),
+        "lrentryno": str(inv_data.get("lrentryno") or ""),
+    }
+
+
+def _find_barcode_in_lrinvoice(db: Session, norm_bc: str) -> tuple[QuantoRecord | None, Dict[str, Any] | None, int, Dict[str, Any] | None, Product | None]:
+    recs = (
+        db.query(QuantoRecord)
+        .filter(QuantoRecord.service == "LrinvoiceService")
+        .order_by(QuantoRecord.id.desc())
+        .all()
+    )
+    for rec in recs:
+        try:
+            inv_data = json.loads(rec.payload_json or "{}")
+        except Exception:
+            continue
+        items = inv_data.get("Lrinvoiceitems") or []
+        for idx, li in enumerate(items):
+            li_bc = str(li.get("barcode") or li.get("displaycode") or "").strip().lower()
+            if li_bc and li_bc == norm_bc:
+                det = li.get("Details") or {}
+                pid_raw = li.get("productid") or det.get("productid")
+                prod = None
+                if pid_raw not in (None, "", 0, "0"):
+                    try:
+                        prod = db.query(Product).filter(Product.id == int(float(pid_raw))).first()
+                    except Exception:
+                        prod = None
+                return rec, inv_data, idx, li, prod
+    return None, None, -1, None, None
+
+
+def _execute_split_barcode(db: Session, payload_item: Dict[str, Any]) -> Dict[str, Any]:
+    raw_items = payload_item.get("items") or []
+    first_item = raw_items[0] if raw_items and isinstance(raw_items[0], dict) else {}
+    orig_bc = str(
+        payload_item.get("barcode")
+        or first_item.get("barcode")
+        or ""
+    ).strip()
+    if not orig_bc:
+        raise HTTPException(status_code=400, detail="Original barcode is required for splitting.")
+
+    try:
+        split_qty_each = float(payload_item.get("splitqty") if payload_item.get("splitqty") not in (None, "") else (first_item.get("splitqty") or 0))
+    except Exception:
+        split_qty_each = 0.0
+    try:
+        pieces_raw = payload_item.get("splitpiece") if payload_item.get("splitpiece") not in (None, "") else (first_item.get("splitpiece") or 1)
+        pieces = int(round(float(pieces_raw)))
+    except Exception:
+        pieces = 0
+
+    if split_qty_each <= 0:
+        raise HTTPException(status_code=400, detail="Split quantity must be greater than 0.")
+    if pieces <= 0:
+        raise HTTPException(status_code=400, detail="Number of pieces (new barcodes) must be at least 1.")
+
+    total_split_qty = round(split_qty_each * pieces, 4)
+    norm_bc = orig_bc.lower()
+
+    rec, inv_data, item_idx, orig_li, prod = _find_barcode_in_lrinvoice(db, norm_bc)
+    is_product_fallback = False
+    if rec is None or orig_li is None:
+        prod = db.query(Product).filter(Product.barcode.ilike(orig_bc)).first()
+        if prod is None:
+            raise HTTPException(status_code=404, detail=f"Barcode '{orig_bc}' not found in database.")
+        is_product_fallback = True
+        avail_qty = round(float(prod.stock_qty or 0), 4)
+        orig_bc = str(prod.barcode).strip()
+    else:
+        avail_qty = _resolve_item_available_qty(orig_li, prod)
+
+    if total_split_qty > avail_qty + 1e-9:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot split {total_split_qty:g} pcs from '{orig_bc}'. Available quantity is {avail_qty:g} pcs.",
+        )
+
+    new_orig_qty = round(max(0.0, avail_qty - total_split_qty), 4)
+    nprice_raw = payload_item.get("nprice") if payload_item.get("nprice") not in (None, "") else first_item.get("nprice")
+    ndisc_raw = payload_item.get("ndiscount") if payload_item.get("ndiscount") not in (None, "") else first_item.get("ndiscount")
+    nfprice_raw = payload_item.get("nfprice") if payload_item.get("nfprice") not in (None, "") else first_item.get("nfprice")
+
+    try:
+        existing_upper = _collect_all_barcodes_upper(db)
+        now_str = _now_ddmmyyyy()
+        now_ts = int(datetime.now(timezone.utc).timestamp() * 1000)
+
+        if is_product_fallback and prod is not None:
+            orig_li = {
+                "uniqueid": f"PRD-{prod.id}-{orig_bc}",
+                "barcode": orig_bc,
+                "displaycode": orig_bc,
+                "productid": prod.id,
+                "productname": prod.name,
+                "productcode": prod.code,
+                "brandname": prod.brand or "",
+                "hsncode": prod.hsn_code or "",
+                "purchasetaxpercentage": float(prod.gst_rate or 5),
+                "salestaxpercentage": float(prod.gst_rate or 5),
+                "buyingprice": float(prod.cost_price or 0),
+                "basebuyingprice": float(prod.cost_price or 0),
+                "sellingprice": float(prod.selling_price or 0),
+                "finalprice": float(prod.selling_price or 0),
+                "mrp": float(prod.mrp or prod.selling_price or 0),
+                "salediscount": 0,
+                "buyingqty": avail_qty,
+                "original_buyingqty": avail_qty,
+                "qty": avail_qty,
+                "rstock": avail_qty,
+                "wstock": avail_qty,
+                "createdon": now_str,
+            }
+            inv_data = {
+                "invoiceno": f"SPLIT-{orig_bc}",
+                "invoiceentryno": f"SPLIT-{orig_bc}",
+                "entrydate": now_str,
+                "is_split_container": True,
+                "Lrinvoiceitems": [orig_li],
+            }
+            rec = QuantoRecord(
+                service="LrinvoiceService",
+                doc_no=f"SPLIT-{orig_bc}",
+                status="Split",
+                payload_json=json.dumps(inv_data),
+            )
+            db.add(rec)
+            db.flush()
+            item_idx = 0
+
+        assert rec is not None and inv_data is not None and orig_li is not None
+        items_list: List[Dict[str, Any]] = list(inv_data.get("Lrinvoiceitems") or [])
+        orig_entry = dict(items_list[item_idx])
+        if orig_entry.get("original_buyingqty") in (None, "", 0):
+            orig_entry["original_buyingqty"] = avail_qty
+        orig_entry["buyingqty"] = new_orig_qty
+        orig_entry["qty"] = new_orig_qty
+        orig_entry["rstock"] = new_orig_qty
+        orig_entry["wstock"] = new_orig_qty
+        orig_entry["available_qty"] = new_orig_qty
+        items_list[item_idx] = orig_entry
+
+        new_barcodes: List[str] = []
+        split_rows: List[Dict[str, Any]] = []
+        pid = int(_num(orig_entry.get("productid") or (prod.id if prod else 0), 0))
+        move_qty_int = int(round(split_qty_each))
+
+        for i in range(pieces):
+            new_bc = _next_split_barcode(existing_upper, orig_bc)
+            existing_upper.add(new_bc.upper())
+            suffix = new_bc[len(orig_bc):]
+
+            child_li = dict(orig_entry)
+            child_li["uniqueid"] = f"SPLIT-{new_bc}-{now_ts}-{i}"
+            child_li["id"] = child_li["uniqueid"]
+            child_li["barcode"] = new_bc
+            child_li["displaycode"] = new_bc
+            child_li["parentbarcode"] = orig_bc
+            child_li["is_split_barcode"] = True
+            child_li["split_suffix"] = suffix
+            child_li["original_buyingqty"] = split_qty_each
+            child_li["buyingqty"] = split_qty_each
+            child_li["qty"] = split_qty_each
+            child_li["rstock"] = split_qty_each
+            child_li["wstock"] = split_qty_each
+            child_li["available_qty"] = split_qty_each
+            child_li["createdon"] = now_str
+            child_li["printcount"] = 0
+
+            if nprice_raw not in (None, "") and float(_num(nprice_raw, 0)) > 0:
+                np_val = round(float(_num(nprice_raw, 0)), 2)
+                child_li["sellingprice"] = np_val
+                child_li["finalprice"] = np_val
+            if ndisc_raw not in (None, "") and float(_num(ndisc_raw, -1)) >= 0:
+                child_li["salediscount"] = round(float(_num(ndisc_raw, 0)), 2)
+            if nfprice_raw not in (None, "") and float(_num(nfprice_raw, 0)) > 0:
+                child_li["finalprice"] = round(float(_num(nfprice_raw, 0)), 2)
+
+            items_list.append(child_li)
+            new_barcodes.append(new_bc)
+
+            if pid > 0 and move_qty_int > 0:
+                db.add(
+                    StockMovement(
+                        product_id=pid,
+                        change_qty=-move_qty_int,
+                        reason="split_out",
+                        reference=orig_bc,
+                    )
+                )
+                db.add(
+                    StockMovement(
+                        product_id=pid,
+                        change_qty=move_qty_int,
+                        reason="split_in",
+                        reference=new_bc,
+                    )
+                )
+
+            split_row = _barcode_item_to_split_row(child_li, inv_data, prod)
+            split_row["original_qty_before"] = avail_qty
+            split_row["original_qty_after"] = new_orig_qty
+            split_row["split_qty"] = split_qty_each
+            split_row["locationid"] = int(_num(payload_item.get("locationid"), 1))
+            split_row["companyid"] = int(_num(payload_item.get("companyid"), 1))
+            split_row["createdon"] = now_str
+            split_row["selected"] = False
+            split_row["user_created"] = True
+
+            hist_cnt = db.query(QuantoRecord).filter(QuantoRecord.service == "SplitbarcodehistoryService").count()
+            hist_rec = QuantoRecord(
+                service="SplitbarcodehistoryService",
+                doc_no=f"SB-{hist_cnt + i + 1:04d}",
+                status="Completed",
+                payload_json=json.dumps(split_row),
+            )
+            db.add(hist_rec)
+            db.flush()
+            split_row["id"] = int(hist_rec.id)
+            split_rows.append(split_row)
+
+        inv_data["Lrinvoiceitems"] = items_list
+        rec.payload_json = json.dumps(inv_data)
+        rec.updated_at = datetime.now(timezone.utc)
+        db.commit()
+
+        orig_row_updated = _barcode_item_to_split_row(orig_entry, inv_data, prod)
+        return {
+            "success": True,
+            "parentbarcode": orig_bc,
+            "original_qty_before": avail_qty,
+            "original_qty_after": new_orig_qty,
+            "split_qty": total_split_qty,
+            "original_item": orig_row_updated,
+            "new_barcodes": new_barcodes,
+            "split_rows": split_rows,
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Split barcode failed: {exc}")
+
+
+def _search_stock_barcodes(db: Session, query_bc: str, q_bcs: List[str] | None = None) -> List[Dict[str, Any]]:
+    norm_q = str(query_bc or "").strip().lower()
+    norm_list = [str(x).strip().lower() for x in (q_bcs or []) if str(x).strip()]
+    prods_by_id = {p.id: p for p in db.query(Product).all()}
+    exact_rows: List[Dict[str, Any]] = []
+    partial_rows: List[Dict[str, Any]] = []
+    seen_bcs: set[str] = set()
+
+    inv_recs = (
+        db.query(QuantoRecord)
+        .filter(QuantoRecord.service == "LrinvoiceService")
+        .order_by(QuantoRecord.id.desc())
+        .all()
+    )
+    for rec in inv_recs:
+        try:
+            inv_data = json.loads(rec.payload_json or "{}")
+        except Exception:
+            continue
+        for li in inv_data.get("Lrinvoiceitems") or []:
+            bc = str(li.get("barcode") or li.get("displaycode") or "").strip()
+            if not bc:
+                continue
+            bc_l = bc.lower()
+            if bc_l in seen_bcs:
+                continue
+            det = li.get("Details") or {}
+            pid_raw = li.get("productid") or det.get("productid")
+            prod = None
+            if pid_raw not in (None, "", 0, "0"):
+                try:
+                    prod = prods_by_id.get(int(float(pid_raw)))
+                except Exception:
+                    prod = None
+            row = _barcode_item_to_split_row(li, inv_data, prod)
+            if norm_list:
+                if bc_l in norm_list:
+                    seen_bcs.add(bc_l)
+                    exact_rows.append(row)
+            elif norm_q:
+                if bc_l == norm_q:
+                    seen_bcs.add(bc_l)
+                    exact_rows.append(row)
+                elif norm_q in bc_l or norm_q in str(row.get("productname") or "").lower():
+                    seen_bcs.add(bc_l)
+                    partial_rows.append(row)
+            else:
+                seen_bcs.add(bc_l)
+                exact_rows.append(row)
+
+    if norm_q and exact_rows:
+        return exact_rows
+    if partial_rows:
+        return exact_rows + partial_rows
+    if exact_rows:
+        return exact_rows
+
+    # Fallback to Product Master barcodes
+    prods = db.query(Product).order_by(Product.id.desc()).all()
+    if norm_list:
+        return [
+            _product_stock_row(p)
+            for p in prods
+            if (p.barcode or "").lower() in norm_list or (p.code or "").lower() in norm_list
+        ]
+    return [
+        _product_stock_row(p)
+        for p in prods
+        if not norm_q
+        or norm_q in (p.barcode or "").lower()
+        or norm_q in (p.code or "").lower()
+        or norm_q in (p.name or "").lower()
+    ]
+
+
+
+def _lookup_item_locator(db: Session, cond: Dict[str, Any], ref_lists: Dict[str, Any]) -> Dict[str, Any]:
+    """Return full live Item Locator payload matching ItemSearch.html from the single DB source of truth."""
+    raw_bc = str(cond.get("barcode") or cond.get("directbarcode") or "").strip()
+    if not raw_bc:
+        return {"found": False, "message": "Please enter a barcode to search."}
+    norm_bc = raw_bc.lower()
+
+    rec, inv_data, item_idx, li, prod = _find_barcode_in_lrinvoice(db, norm_bc)
+    if rec is None or li is None or inv_data is None:
+        return {"found": False, "message": f"No records found for barcode '{raw_bc}'."}
+
+    det = li.get("Details") or {}
+
+    # Resolve linked LR Entry
+    lr_id = int(_num(inv_data.get("lrid"), 0))
+    lr_data: Dict[str, Any] = {}
+    if lr_id > 0:
+        lr_rec = db.query(QuantoRecord).filter(QuantoRecord.service == "LrentryService", QuantoRecord.id == lr_id).first()
+        if lr_rec:
+            try:
+                lr_data = json.loads(lr_rec.payload_json or "{}")
+            except Exception:
+                lr_data = {}
+
+    # Resolve Supplier, Agent, Company
+    sup_id = int(_num(inv_data.get("suppliercompanyid") or inv_data.get("supplierid") or lr_data.get("supplierid"), 0))
+    sup_obj = db.query(Supplier).filter(Supplier.id == sup_id).first() if sup_id > 0 else None
+    agent_id = int(_num(lr_data.get("agentid") or inv_data.get("agentid"), 0))
+    agent_name = ""
+    if agent_id > 0:
+        ag_rec = db.query(QuantoRecord).filter(QuantoRecord.service.ilike("AgentService"), QuantoRecord.id == agent_id).first()
+        if ag_rec:
+            try:
+                agent_name = str(json.loads(ag_rec.payload_json or "{}").get("name") or "")
+            except Exception:
+                agent_name = ""
+
+    comp_id = int(_num(li.get("companyid") or inv_data.get("companyid") or lr_data.get("lrcompanyid"), 0))
+    comp_name = str(inv_data.get("companyname") or "")
+    if not comp_name and comp_id > 0:
+        c_rec = db.query(QuantoRecord).filter(QuantoRecord.service.ilike("CompanyService"), QuantoRecord.id == comp_id).first()
+        if c_rec:
+            try:
+                comp_name = str(json.loads(c_rec.payload_json or "{}").get("name") or "")
+            except Exception:
+                comp_name = ""
+
+    # Resolve live Attribute names
+    from .models import AttributeItem
+    attr_by_id = {str(a.id): str(a.name or a.code or "") for a in db.query(AttributeItem).all()}
+    def _attr_name(id_val: Any, fallback_val: Any) -> str:
+        fb = str(fallback_val or "").strip()
+        if fb and fb.lower() != "jump":
+            return fb
+        s = str(id_val or "").strip()
+        return attr_by_id.get(s, "") if s and s not in ("0", "-1", "-2") else ""
+
+    brand_id = int(_num(li.get("brandid") or det.get("brandid"), 0))
+    brand_name = str(li.get("brandname") or det.get("brandname") or (prod.brand if prod else "") or "").strip()
+    if not brand_name and brand_id > 0:
+        br_rec = db.query(QuantoRecord).filter(QuantoRecord.service.ilike("BrandService"), QuantoRecord.id == brand_id).first()
+        if br_rec:
+            try:
+                brand_name = str(json.loads(br_rec.payload_json or "{}").get("name") or "")
+            except Exception:
+                brand_name = attr_by_id.get(str(brand_id), "")
+
+    # Stock calculations (single source of truth!)
+    orig_qty = round(float(_num(li.get("original_buyingqty") if li.get("original_buyingqty") not in (None, "", 0) else (li.get("buyingqty") or li.get("qty")), 0)), 4)
+    addless = round(float(_num(li.get("addless"), 0)), 4)
+    journal_qty = round(-addless, 4)  # ItemSearch formula: Stock = qty - (transfered + damaged + journal + return)
+
+    bc_str = str(li.get("barcode") or li.get("displaycode") or raw_bc).strip()
+    mvs = (
+        db.query(StockMovement)
+        .filter(StockMovement.reference.ilike(bc_str))
+        .order_by(StockMovement.id.desc())
+        .all()
+    )
+    sold_qty = round(sum(abs(float(m.change_qty)) for m in mvs if str(m.reason or "").lower() == "sale"), 4)
+    damaged_qty = round(sum(abs(float(m.change_qty)) for m in mvs if "damag" in str(m.reason or "").lower()), 4)
+    return_qty = round(sum(abs(float(m.change_qty)) for m in mvs if "return" in str(m.reason or "").lower()), 4)
+    transfer_qty = 0.0
+
+    # Pricing & margin calculations
+    base_cost = round(float(_num(li.get("basebuyingprice") or li.get("buyingprice") or (prod.cost_price if prod else 0), 0)), 2)
+    cost_price = round(float(_num(li.get("buyingprice") or base_cost, base_cost)), 2)
+    pur_disc = round(float(_num(li.get("purchasediscount"), 0)), 2)
+    pur_disc_pct = round(float(_num(li.get("purchasediscountpercentage"), 0)), 2)
+    pur_tax_pct = round(float(_num(li.get("purchasetaxpercentage") or (prod.gst_rate if prod else 5), 5)), 2)
+    net_cost = round(cost_price + (cost_price * pur_tax_pct / 100.0), 2)
+
+    price_val = round(float(_num(li.get("sellingprice") or li.get("mrp") or (prod.selling_price if prod else 0), 0)), 2)
+    disc_val = round(float(_num(li.get("salediscount") or li.get("discount"), 0)), 2)
+    sell_final = round(max(0.0, price_val - disc_val), 2)
+    mrp_val = round(float(_num(li.get("mrp") or price_val, price_val)), 2)
+    sale_tax_pct = round(float(_num(li.get("salestaxpercentage") or (prod.gst_rate if prod else 5), 5)), 2)
+    sale_tax_amt = round(sell_final * sale_tax_pct / (100.0 + sale_tax_pct), 2) if sale_tax_pct > 0 else 0.0
+    margin_pct = round(((sell_final - net_cost) / net_cost) * 100.0, 2) if net_cost > 0 else 0.0
+    net_margin_pct = round(((sell_final - sale_tax_amt - cost_price) / cost_price) * 100.0, 2) if cost_price > 0 else 0.0
+
+    # Stock age in days
+    entry_date_str = str(inv_data.get("entrydate") or inv_data.get("invoicedate") or li.get("createdon") or "")
+    stock_days = 0
+    try:
+        dt_parsed = _parse_date(entry_date_str)
+        if dt_parsed:
+            stock_days = max(0, (date.today() - dt_parsed).days)
+    except Exception:
+        stock_days = 0
+
+    # Default live location ID (from item/invoice or first active LOCATION)
+    loc_id = int(_num(li.get("locationid") or inv_data.get("locationid"), 0))
+    if loc_id <= 0:
+        first_loc = db.query(AttributeItem).filter(AttributeItem.attr_type == "LOCATION", AttributeItem.is_active == True).first()  # noqa: E712
+        loc_id = int(first_loc.id) if first_loc else 1
+
+    stock_obj = {
+        "id": li.get("uniqueid") or li.get("id") or bc_str,
+        "barcode": bc_str,
+        "serialno": str(li.get("serialno") or ""),
+        "productid": int(_num(li.get("productid") or det.get("productid") or (prod.id if prod else 0), 0)),
+        "printingname": str(li.get("productname") or det.get("productname") or (prod.name if prod else "") or ""),
+        "productname": str(li.get("productname") or det.get("productname") or (prod.name if prod else "") or ""),
+        "companyid": comp_id,
+        "companyname": comp_name,
+        "basebuyingprice": base_cost,
+        "buyingprice": cost_price,
+        "purchasediscount": pur_disc,
+        "purchasediscountpercentage": pur_disc_pct,
+        "ibuyingprice": net_cost,
+        "taxpercentage": pur_tax_pct,
+        "price": price_val,
+        "discount": disc_val,
+        "sellingprice": sell_final,
+        "mrp": mrp_val,
+        "dealerprice": round(float(_num(li.get("dealerprice"), 0)), 2),
+        "salestaxamount": sale_tax_amt,
+        "salestaxpercent": sale_tax_pct,
+        "marginpercent": margin_pct,
+        "netmarginpercent": net_margin_pct,
+        "brandid": brand_id,
+        "brandname": brand_name,
+        "colourname": _attr_name(li.get("colourid") or det.get("colourid"), li.get("colourname") or li.get("colour") or det.get("colourname")),
+        "patternname": _attr_name(li.get("patternid") or det.get("patternid"), li.get("patternname") or det.get("patternname")),
+        "stylename": _attr_name(li.get("styleid") or det.get("styleid"), li.get("stylename") or det.get("stylename")),
+        "materialname": _attr_name(li.get("materialid") or det.get("materialid"), li.get("materialname") or det.get("materialname")),
+        "typename": _attr_name(li.get("typeid") or det.get("typeid"), li.get("typename") or det.get("typename")),
+        "sleevename": _attr_name(li.get("sleeveid") or det.get("sleeveid"), li.get("sleevename") or det.get("sleevename")),
+        "fitname": _attr_name(li.get("fitid") or det.get("fitid"), li.get("fitname") or det.get("fitname")),
+        "pricetagname": _attr_name(li.get("pricetagid") or det.get("pricetagid"), li.get("pricetagname") or det.get("pricetagname")),
+        "designid": str(li.get("designid") or det.get("designid") or ""),
+        "sizename": _attr_name(li.get("sizeid") or det.get("sizeid"), li.get("sizename") or li.get("size") or det.get("sizename")),
+        "qty": orig_qty,
+        "transfered": transfer_qty,
+        "returnqty": return_qty,
+        "damagedqty": damaged_qty,
+        "journalqty": journal_qty,
+        "addless": addless,
+        "current_stock": round(orig_qty + addless - sold_qty - damaged_qty - return_qty, 4),
+    }
+
+    lr_invoice_obj = {
+        "lrid": lr_id,
+        "invoiceid": int(rec.id),
+        "lrentryno": str(inv_data.get("lrentryno") or lr_data.get("lrentryno") or rec.doc_no or ""),
+        "stockdays": stock_days,
+        "stockbatch": str(inv_data.get("invoiceno") or ""),
+        "lrno": str(inv_data.get("lrno") or lr_data.get("lrno") or ""),
+        "lrentrydate": str(lr_data.get("lrentrydate") or lr_data.get("lrdate") or entry_date_str),
+        "suppliername": str(inv_data.get("suppliercompanyname") or (sup_obj.name if sup_obj else "") or ""),
+        "suppliercityname": str((sup_obj.city if sup_obj else "") or ""),
+        "sourcesuppliername": str(lr_data.get("sourcesuppliername") or ""),
+        "agentname": agent_name,
+        "invoiceno": str(inv_data.get("invoiceno") or inv_data.get("invoiceentryno") or ""),
+        "invoicedate": str(inv_data.get("invoicedate") or entry_date_str),
+        "entrydate": entry_date_str,
+    }
+
+    salable_goods = [
+        {
+            "locationid": loc_id,
+            "barcode": bc_str,
+            "iqty": orig_qty,
+            "oqty": sold_qty,
+            "dqty": damaged_qty,
+            "jqty": journal_qty,
+            "aqty": 0.0,
+            "price": price_val,
+            "discount": disc_val,
+        }
+    ]
+
+    stock_history = [
+        {
+            "id": m.id,
+            "barcode": m.reference,
+            "change_qty": m.change_qty,
+            "reason": m.reason,
+            "created_at": m.created_at.isoformat() if m.created_at else "",
+        }
+        for m in mvs
+    ]
+
+    # Build Journal Entries (audithistory) chronologically from StockMovement audit/split rows
+    running_qty = orig_qty
+    audithistory: List[Dict[str, Any]] = []
+    for m in reversed(mvs):
+        r_l = str(m.reason or "").lower()
+        if r_l in ("audit_add", "audit_remove", "split_out", "split_in"):
+            when_q = round(running_qty, 2)
+            adj_q = round(float(m.change_qty), 2)
+            running_qty = round(when_q + adj_q, 2)
+            audithistory.append({
+                "empname": "SVS Admin",
+                "locationid": loc_id,
+                "whenqty": when_q,
+                "auditqty": adj_q,
+                "newqty": running_qty,
+                "reason": m.reason,
+                "modifiedon": m.created_at.isoformat() if m.created_at else "",
+            })
+
+    # Build Price & Barcode Modification History (pricehistory) from permanent DB records
+    pricehistory: List[Dict[str, Any]] = []
+    bc_u = bc_str.upper()
+    for hr in (
+        db.query(QuantoRecord)
+        .filter(QuantoRecord.service.in_(["BarcodeModHistory", "PricechangeService"]))
+        .order_by(QuantoRecord.id.asc())
+        .all()
+    ):
+        try:
+            hd = json.loads(hr.payload_json or "{}")
+        except Exception:
+            continue
+        if hr.service == "BarcodeModHistory":
+            if str(hd.get("barcode") or "").strip().upper() != bc_u and str(hd.get("original_barcode") or "").strip().upper() != bc_u:
+                continue
+            op = float(_num(hd.get("old_price"), price_val))
+            np_v = float(_num(hd.get("new_price"), op))
+            od = float(_num(hd.get("old_discount"), disc_val))
+            nd = float(_num(hd.get("new_discount"), od))
+            stk = float(_num(hd.get("new_stock"), stock_obj["current_stock"]))
+            pricehistory.append({
+                "locationid": int(_num(hd.get("locationid"), loc_id)),
+                "empname": str(hd.get("changed_by") or "SVS Admin"),
+                "createdon": str(hd.get("changed_on") or (hr.created_at.isoformat() if hr.created_at else "")),
+                "oprice": op,
+                "nprice": np_v,
+                "odiscount": od,
+                "ndiscount": nd,
+                "changevalue": round((np_v - nd) - (op - od), 2),
+                "stockqty": stk,
+                "changetype": str(hd.get("change_type") or "Modification"),
+                "reason": str(hd.get("reason") or ""),
+            })
+        elif hr.service == "PricechangeService":
+            for pi in hd.get("items") or hd.get("pricechangeitems") or []:
+                if not isinstance(pi, dict):
+                    continue
+                if str(pi.get("barcode") or "").strip().upper() != bc_u:
+                    continue
+                op = float(_num(pi.get("oldprice") or pi.get("oprice") or pi.get("sellingprice"), price_val))
+                np_v = float(_num(pi.get("newsellingprice") or pi.get("nprice") or pi.get("price"), op))
+                od = float(_num(pi.get("olddiscount") or pi.get("odiscount"), disc_val))
+                nd = float(_num(pi.get("newdiscount") or pi.get("ndiscount"), od))
+                pricehistory.append({
+                    "locationid": int(_num(hd.get("locationid"), loc_id)),
+                    "empname": str(hd.get("empname") or "SVS Admin"),
+                    "createdon": hr.created_at.isoformat() if hr.created_at else "",
+                    "oprice": op,
+                    "nprice": np_v,
+                    "odiscount": od,
+                    "ndiscount": nd,
+                    "changevalue": round((np_v - nd) - (op - od), 2),
+                    "stockqty": stock_obj["current_stock"],
+                    "changetype": "Price Change",
+                    "reason": "Price Changer",
+                })
+
+    return {
+        "found": True,
+        "lrinvoice": lr_invoice_obj,
+        "stock": stock_obj,
+        "salablegoods": salable_goods,
+        "stock_history": stock_history,
+        "audithistory": audithistory,
+        "pricehistory": pricehistory,
+        "transferHistories": None,
+    }
+
+
+def _filter_val_active(val: Any) -> str:
+    s = str(val if val is not None else "").strip()
+    if not s or s in ("0", "-1", "null", "None", "undefined"):
+        return ""
+    return s
+
+
+def _search_full_stock_audit(db: Session, cond: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Return ONLY real barcoded stock rows from LrinvoiceService (never Product Master fallback)."""
+    q_bc = _filter_val_active(cond.get("barcode")).lower()
+    q_design = _filter_val_active(cond.get("designid") or cond.get("design")).lower()
+    q_company = _filter_val_active(cond.get("companyid"))
+    q_location = _filter_val_active(cond.get("locationid"))
+    q_supplier = _filter_val_active(cond.get("supplierid") or cond.get("suppliercompanyid"))
+    q_product = _filter_val_active(cond.get("productid"))
+    q_brand = _filter_val_active(cond.get("brandid"))
+    q_colour = _filter_val_active(cond.get("colourid") or cond.get("colorid"))
+    q_material = _filter_val_active(cond.get("materialid"))
+    q_pattern = _filter_val_active(cond.get("patternid"))
+    q_style = _filter_val_active(cond.get("styleid"))
+    q_sleeve = _filter_val_active(cond.get("sleeveid"))
+    q_fit = _filter_val_active(cond.get("fitid"))
+    q_size = _filter_val_active(cond.get("sizeid"))
+    q_type = _filter_val_active(cond.get("typeid"))
+    q_section = _filter_val_active(cond.get("sectionid") or cond.get("salescounterid"))
+
+    prods_by_id = {p.id: p for p in db.query(Product).all()}
+    sup_by_id = {s.id: s for s in db.query(Supplier).all()}
+
+    rows: List[Dict[str, Any]] = []
+    seen_bcs: set[str] = set()
+
+    inv_recs = (
+        db.query(QuantoRecord)
+        .filter(QuantoRecord.service == "LrinvoiceService")
+        .order_by(QuantoRecord.id.desc())
+        .all()
+    )
+    for rec in inv_recs:
+        try:
+            inv_data = json.loads(rec.payload_json or "{}")
+        except Exception:
+            continue
+        inv_company = str(inv_data.get("companyid") or "").strip()
+        inv_location = str(inv_data.get("locationid") or "").strip()
+        inv_supplier = str(inv_data.get("suppliercompanyid") or inv_data.get("supplierid") or "").strip()
+        sup_obj = None
+        if inv_supplier.isdigit():
+            sup_obj = sup_by_id.get(int(inv_supplier))
+
+        for li in inv_data.get("Lrinvoiceitems") or []:
+            bc = str(li.get("barcode") or li.get("displaycode") or "").strip()
+            if not bc:
+                continue
+            bc_l = bc.lower()
+            if bc_l in seen_bcs:
+                continue
+
+            det = li.get("Details") or {}
+            pid_raw = li.get("productid") or det.get("productid")
+            prod = None
+            if pid_raw not in (None, "", 0, "0"):
+                try:
+                    prod = prods_by_id.get(int(float(pid_raw)))
+                except Exception:
+                    prod = None
+
+            item_company = str(li.get("companyid") or inv_company or "").strip()
+            item_location = str(li.get("locationid") or inv_location or "").strip()
+            item_supplier = str(li.get("supplierid") or inv_supplier or "").strip()
+            item_product = str(pid_raw or "").strip()
+            item_brand = str(li.get("brandid") or det.get("brandid") or "").strip()
+            item_colour = str(li.get("colourid") or li.get("colorid") or det.get("colourid") or det.get("colorid") or "").strip()
+            item_material = str(li.get("materialid") or det.get("materialid") or "").strip()
+            item_pattern = str(li.get("patternid") or det.get("patternid") or "").strip()
+            item_style = str(li.get("styleid") or det.get("styleid") or "").strip()
+            item_sleeve = str(li.get("sleeveid") or det.get("sleeveid") or "").strip()
+            item_fit = str(li.get("fitid") or det.get("fitid") or "").strip()
+            item_size = str(li.get("sizeid") or det.get("sizeid") or "").strip()
+            item_type = str(li.get("typeid") or det.get("typeid") or "").strip()
+            item_section = str(li.get("sectionid") or det.get("sectionid") or "").strip()
+            item_design = str(li.get("designid") or det.get("designid") or "").strip()
+
+            if q_bc and q_bc not in bc_l:
+                continue
+            if q_design and q_design not in item_design.lower():
+                continue
+            if q_company and item_company and item_company != q_company:
+                continue
+            if q_location and item_location and item_location != q_location:
+                continue
+            if q_supplier and item_supplier != q_supplier:
+                continue
+            if q_product and item_product != q_product:
+                continue
+            if q_brand and item_brand != q_brand:
+                continue
+            if q_colour and item_colour != q_colour:
+                continue
+            if q_material and item_material != q_material:
+                continue
+            if q_pattern and item_pattern != q_pattern:
+                continue
+            if q_style and item_style != q_style:
+                continue
+            if q_sleeve and item_sleeve != q_sleeve:
+                continue
+            if q_fit and item_fit != q_fit:
+                continue
+            if q_size and item_size != q_size:
+                continue
+            if q_type and item_type != q_type:
+                continue
+            if q_section and item_section != q_section:
+                continue
+
+            row = _barcode_item_to_split_row(li, inv_data, prod)
+            row["companyid"] = int(_num(item_company, 0)) if item_company.isdigit() else 0
+            row["locationid"] = int(_num(item_location, 0)) if item_location.isdigit() else 0
+            row["supplierid"] = int(_num(item_supplier, 0)) if item_supplier.isdigit() else 0
+            row["suppliername"] = str(inv_data.get("suppliercompanyname") or (sup_obj.name if sup_obj else "") or "")
+            row["brandid"] = int(_num(item_brand, 0)) if item_brand.isdigit() else 0
+            row["brandname"] = str(li.get("brandname") or det.get("brandname") or (prod.brand if prod else "") or "")
+            row["colourid"] = int(_num(item_colour, 0)) if item_colour.isdigit() else 0
+            row["materialid"] = int(_num(item_material, 0)) if item_material.isdigit() else 0
+            row["patternid"] = int(_num(item_pattern, 0)) if item_pattern.isdigit() else 0
+            row["styleid"] = int(_num(item_style, 0)) if item_style.isdigit() else 0
+            row["sleeveid"] = int(_num(item_sleeve, 0)) if item_sleeve.isdigit() else 0
+            row["fitid"] = int(_num(item_fit, 0)) if item_fit.isdigit() else 0
+            row["sizeid"] = int(_num(item_size, 0)) if item_size.isdigit() else 0
+            row["typeid"] = int(_num(item_type, 0)) if item_type.isdigit() else 0
+            row["sectionid"] = int(_num(item_section, 0)) if item_section.isdigit() else 0
+            row["ibuyingprice"] = row["buyingprice"]
+            row["cost"] = row["buyingprice"]
+            orig_qty_val = round(float(_num(li.get("original_buyingqty") if li.get("original_buyingqty") not in (None, "", 0) else (li.get("buyingqty") or row["qty"]), row["qty"])), 4)
+            saved_addless = round(float(_num(li.get("addless"), 0)), 4)
+            calc_stock = round(orig_qty_val + saved_addless, 4)
+            row["orig_qty"] = orig_qty_val  # Preserved original/base Qty in DB
+            row["qty"] = calc_stock         # Updated Qty = Original Qty + Latest Saved Add/Less
+            row["addless"] = saved_addless if li.get("addless") not in (None, "") else 0
+            row["stock"] = calc_stock
+            row["stockqty"] = calc_stock
+            row["uan"] = str(li.get("uan") or "")
+            row["taxable"] = round(float(row["buyingprice"] or 0) * float(calc_stock or 0), 2)
+            row["nos"] = 1
+            row["audit_status"] = "Adjusted" if saved_addless != 0 else ""
+            seen_bcs.add(bc_l)
+            rows.append(row)
+
+    return rows
+
+
+
 def handle_store_action(svc: str, act: str, payload: Dict[str, Any], db: Session, ref_lists: Dict[str, Any]) -> Any:
     svc_l = svc.lower()
     item = payload.get("Item") or payload.get("item") or payload
@@ -312,7 +1198,20 @@ def handle_store_action(svc: str, act: str, payload: Dict[str, Any], db: Session
     # 6, 7, 8. Split Barcode, Gift Pack, Last Bit
     if svc_l in ("splitbarcodehistoryservice", "packbarcodeservice", "salablegoodsservice", "warehousereportservice"):
         if svc_l == "splitbarcodehistoryservice" and act == "search":
-            return [{**json.loads(r.payload_json or "{}"), "id": r.id} for r in _search_qr(db, "SplitbarcodehistoryService") if json.loads(r.payload_json or "{}").get("user_created")]
+            cond = dict(item) if isinstance(item, dict) else {}
+            q_bc = str(cond.get("barcode") or "").strip().lower()
+            rows = []
+            for r in _search_qr(db, "SplitbarcodehistoryService"):
+                d = json.loads(r.payload_json or "{}")
+                if not d.get("user_created"):
+                    continue
+                if q_bc:
+                    bc_val = str(d.get("barcode") or "").lower()
+                    pbc_val = str(d.get("parentbarcode") or "").lower()
+                    if q_bc not in bc_val and q_bc not in pbc_val:
+                        continue
+                rows.append({**d, "id": r.id})
+            return rows
         if svc_l == "packbarcodeservice":
             cond = dict(item) if isinstance(item, dict) else {}
             if act == "searchhistory":
@@ -370,23 +1269,25 @@ def handle_store_action(svc: str, act: str, payload: Dict[str, Any], db: Session
                 saved = _save_qr(db, "PackbarcodeService", prefix, d, "Created")
                 return {"success": True, "packcode": barcodes[0]["barcode"], "barcodes": barcodes, "Item": saved}
         if svc_l == "warehousereportservice" or svc_l == "salablegoodsservice":
-            q_bc = str((item if isinstance(item, dict) else {}).get("barcode") or (item if isinstance(item, dict) else {}).get("directbarcode") or payload.get("barcode") or "").strip().lower()
-            q_bcs = [str(x).strip().lower() for x in ((item if isinstance(item, dict) else {}).get("barcodes") or []) if str(x).strip()]
-            prods = db.query(Product).order_by(Product.id.desc()).all()
-            if q_bcs:
-                return [_product_stock_row(p) for p in prods if (p.barcode or "").lower() in q_bcs or (p.code or "").lower() in q_bcs]
-            rows = [_product_stock_row(p) for p in prods if not q_bc or q_bc in (p.barcode or "").lower() or q_bc in (p.code or "").lower() or q_bc in (p.name or "").lower()]
+            cond = dict(item) if isinstance(item, dict) else {}
+            if act == "itemhistory":
+                return _lookup_item_locator(db, cond, ref_lists)
+            q_bc = str(cond.get("barcode") or cond.get("directbarcode") or payload.get("barcode") or "").strip()
+            q_bcs = [str(x).strip() for x in (cond.get("barcodes") or []) if str(x).strip()]
+            rows = _search_stock_barcodes(db, q_bc, q_bcs)
             if act in ("searchbarcode", "barcode"):
                 return rows[0] if rows else None
             return rows
 
     if svc_l == "lrinvoiceservice" and act in ("searchbarcode", "convertitemlist", "swapbarcode", "bulksplit"):
-        q_bc = str((item if isinstance(item, dict) else {}).get("barcode") or payload.get("barcode") or "").strip().lower()
-        prods = db.query(Product).order_by(Product.id.desc()).all()
-        matched = [_product_stock_row(p) for p in prods if not q_bc or q_bc in (p.barcode or "").lower() or q_bc in (p.code or "").lower()]
+        payload_item = dict(item) if isinstance(item, dict) else {}
         if act == "searchbarcode":
+            q_bc = str(payload_item.get("barcode") or payload.get("barcode") or "").strip()
+            matched = _search_stock_barcodes(db, q_bc)
             return matched[0] if matched else None
-        saved = _save_qr(db, "SplitbarcodehistoryService", "SB", dict(item) if isinstance(item, dict) else {}, "Completed")
+        if act == "convertitemlist":
+            return _execute_split_barcode(db, payload_item)
+        saved = _save_qr(db, "SplitbarcodehistoryService", "SB", payload_item, "Completed")
         return {"success": True, **saved}
 
     # 9. PricechangeService (Price Changer)
@@ -468,24 +1369,342 @@ def handle_store_action(svc: str, act: str, payload: Dict[str, Any], db: Session
     if svc_l == "fullstocksyncservice":
         if act in ("searchfullstock", "searchfullstockconflict"):
             cond = dict(item) if isinstance(item, dict) else {}
-            q_bc = str(cond.get("barcode") or "").strip().lower()
-            q_pid = str(cond.get("productid") or "").strip()
-            rows = []
-            for p in db.query(Product).order_by(Product.id.desc()).all():
-                if q_bc and q_bc not in (p.barcode or "").lower() and q_bc not in (p.code or "").lower() and q_bc not in (p.name or "").lower():
-                    continue
-                if q_pid and q_pid != "0" and str(p.id) != q_pid:
-                    continue
-                row = _product_stock_row(p)
-                row["brandname"] = p.brand or ""
-                row["ibuyingprice"] = row["buyingprice"]
-                row["nos"] = 1
-                row["stock"] = row["qty"]
-                rows.append(row)
-            return rows
+            return _search_full_stock_audit(db, cond)
+        if act in ("changestock", "changecompany"):
+            d = dict(item) if isinstance(item, dict) else {}
+            barcodes = [str(b).strip() for b in (d.get("barcodes") or []) if str(b).strip()]
+            if not barcodes:
+                raise HTTPException(status_code=400, detail="Select at least one stock barcode row first.")
+            attrs = dict(d.get("attributes") or {})
+            if act == "changecompany":
+                comp_id = int(_num(d.get("companyid") or attrs.get("companyid"), 0))
+                if comp_id <= 0:
+                    raise HTTPException(status_code=400, detail="Please select a valid Company.")
+                attrs = {"companyid": comp_id}
+            cleaned_attrs = {
+                k: v
+                for k, v in attrs.items()
+                if v is not None and str(v).strip() not in ("", "0", "-1", "null", "None", "undefined")
+            }
+            if not cleaned_attrs:
+                raise HTTPException(status_code=400, detail="Please change at least one attribute field before clicking Change.")
+
+            # Save as pending stock-audit correction (committed on Synchronize)
+            pending_rec = _save_qr(
+                db,
+                "FullstocksyncPending",
+                "PEND",
+                {
+                    "barcodes": barcodes,
+                    "attributes": cleaned_attrs,
+                    "mode": act,
+                    "status": "Pending",
+                    "created_on": _now_ddmmyyyy(),
+                },
+                "Pending",
+            )
+            return {
+                "success": True,
+                "pending_id": pending_rec["id"],
+                "barcodes": barcodes,
+                "attributes": cleaned_attrs,
+                "status": "Pending",
+                "message": f"Saved pending correction for {len(barcodes)} barcode(s). Click Synchronize to apply.",
+            }
         if act == "syncfullstock":
-            saved = _save_qr(db, "FullstocksyncService", "AUD", dict(item) if isinstance(item, dict) else {}, "Synced")
-            return {"success": True, **saved}
+            d = dict(item) if isinstance(item, dict) else {}
+            submitted = d.get("items") or []
+            if not isinstance(submitted, list):
+                submitted = []
+
+            # 1. Atomically apply all pending attribute/company corrections AND Stock Adjustments to LrinvoiceService.Lrinvoiceitems
+            applied_corrections = 0
+            applied_adjustments = 0
+            pending_recs = (
+                db.query(QuantoRecord)
+                .filter(QuantoRecord.service == "FullstocksyncPending", QuantoRecord.status == "Pending")
+                .order_by(QuantoRecord.id.asc())
+                .all()
+            )
+            add_mode = d.get("addremovestock") is not False
+            adj_by_bc: Dict[str, float] = {}
+            for srow in submitted:
+                if not isinstance(srow, dict):
+                    continue
+                sbc = str(srow.get("barcode") or "").strip().upper()
+                if not sbc:
+                    continue
+                if "addless" in srow and srow.get("addless") not in (None, "", "-"):
+                    try:
+                        adj_by_bc[sbc] = float(srow.get("addless"))
+                    except Exception:
+                        continue
+                else:
+                    raw_adj = srow.get("stock") if srow.get("stock") not in (None, "") else srow.get("adjust_qty")
+                    if raw_adj in (None, ""):
+                        continue
+                    try:
+                        adj_val = float(raw_adj)
+                    except Exception:
+                        continue
+                    if abs(adj_val) < 1e-9:
+                        continue
+                    # Legacy stock delta mode (fallback)
+                    adj_by_bc[sbc] = adj_val if add_mode else -abs(adj_val)
+
+            try:
+                if pending_recs or adj_by_bc:
+                    from .models import AttributeItem
+                    attr_name_by_id = {
+                        str(a.id): str(a.name or a.code or "")
+                        for a in db.query(AttributeItem).all()
+                    }
+                    prod_by_id = {str(p.id): p for p in db.query(Product).all()}
+                    brand_name_by_id: Dict[str, str] = {}
+                    for br in db.query(QuantoRecord).filter(QuantoRecord.service.ilike("BrandService")).all():
+                        try:
+                            bd = json.loads(br.payload_json or "{}")
+                            brand_name_by_id[str(br.id)] = str(bd.get("name") or "")
+                        except Exception:
+                            pass
+
+                    # Build barcode -> merged attributes map in chronological order
+                    bc_patch_map: Dict[str, Dict[str, Any]] = {}
+                    for prec in pending_recs:
+                        pd = json.loads(prec.payload_json or "{}")
+                        pattrs = dict(pd.get("attributes") or {})
+                        for bc in pd.get("barcodes") or []:
+                            bc_u = str(bc).strip().upper()
+                            if not bc_u:
+                                continue
+                            bc_patch_map.setdefault(bc_u, {}).update(pattrs)
+
+                    inv_recs = db.query(QuantoRecord).filter(QuantoRecord.service == "LrinvoiceService").all()
+                    for rec in inv_recs:
+                        try:
+                            inv_data = json.loads(rec.payload_json or "{}")
+                        except Exception:
+                            continue
+                        items_list = list(inv_data.get("Lrinvoiceitems") or [])
+                        rec_changed = False
+                        for idx, li in enumerate(items_list):
+                            bc = str(li.get("barcode") or li.get("displaycode") or "").strip().upper()
+                            patch = bc_patch_map.get(bc)
+                            delta = adj_by_bc.pop(bc, None)
+                            if not patch and delta is None:
+                                continue
+                            new_li = dict(li)
+                            det = dict(new_li.get("Details") or {})
+                            if patch:
+                                old_snapshot = {
+                                    "productname": str(new_li.get("productname") or det.get("productname") or ""),
+                                    "price": float(_num(new_li.get("sellingprice") or new_li.get("mrp"), 0)),
+                                    "discount": float(_num(new_li.get("salediscount") or new_li.get("discount"), 0)),
+                                    "stock": float(_resolve_item_available_qty(new_li, prod_by_id.get(str(new_li.get("productid") or det.get("productid") or "")))),
+                                }
+                                for k, v in patch.items():
+                                    if k == "productid":
+                                        pobj = prod_by_id.get(str(v))
+                                        new_li["productid"] = int(_num(v, 0))
+                                        det["productid"] = int(_num(v, 0))
+                                        if pobj:
+                                            new_li["productname"] = pobj.name
+                                            det["productname"] = pobj.name
+                                            det["printingname"] = pobj.name
+                                    elif k == "brandid":
+                                        new_li["brandid"] = int(_num(v, 0))
+                                        det["brandid"] = int(_num(v, 0))
+                                        bname = brand_name_by_id.get(str(v)) or attr_name_by_id.get(str(v)) or ""
+                                        if bname:
+                                            new_li["brandname"] = bname
+                                            det["brandname"] = bname
+                                    elif k in ("colourid", "colorid"):
+                                        new_li["colourid"] = int(_num(v, 0))
+                                        det["colourid"] = int(_num(v, 0))
+                                        cname = attr_name_by_id.get(str(v)) or ""
+                                        if cname:
+                                            new_li["colour"] = cname
+                                            new_li["colourname"] = cname
+                                            det["colourname"] = cname
+                                    elif k == "sizeid":
+                                        new_li["sizeid"] = int(_num(v, 0))
+                                        det["sizeid"] = int(_num(v, 0))
+                                        sname = attr_name_by_id.get(str(v)) or ""
+                                        if sname:
+                                            new_li["size"] = sname
+                                            new_li["sizename"] = sname
+                                            det["size"] = sname
+                                            det["sizename"] = sname
+                                    elif k in ("materialid", "patternid", "styleid", "typeid", "sleeveid", "fitid", "pricetagid", "sectionid"):
+                                        iv = int(_num(v, 0))
+                                        new_li[k] = iv
+                                        det[k] = iv
+                                        nm = attr_name_by_id.get(str(v)) or ""
+                                        if nm:
+                                            base = k[:-2]
+                                            new_li[f"{base}name"] = nm
+                                            det[f"{base}name"] = nm
+                                    elif k in ("hsncode", "designid"):
+                                        new_li[k] = str(v).strip()
+                                        det[k] = str(v).strip()
+                                    elif k == "companyid":
+                                        new_li["companyid"] = int(_num(v, 0))
+                                applied_corrections += 1
+                                db.add(
+                                    QuantoRecord(
+                                        service="BarcodeModHistory",
+                                        doc_no=bc,
+                                        status="Saved",
+                                        payload_json=json.dumps({
+                                            "original_barcode": bc,
+                                            "barcode": bc,
+                                            "productid": int(_num(new_li.get("productid") or det.get("productid"), 0)),
+                                            "productname": str(new_li.get("productname") or det.get("productname") or ""),
+                                            "locationid": int(_num(new_li.get("locationid") or inv_data.get("locationid"), 1)),
+                                            "changed_by": "SVS Admin",
+                                            "changed_on": datetime.now(timezone.utc).isoformat(),
+                                            "change_type": "Attribute Correction",
+                                            "old_product": old_snapshot["productname"],
+                                            "new_product": str(new_li.get("productname") or det.get("productname") or ""),
+                                            "old_price": old_snapshot["price"],
+                                            "new_price": float(_num(new_li.get("sellingprice") or new_li.get("mrp"), old_snapshot["price"])),
+                                            "old_discount": old_snapshot["discount"],
+                                            "new_discount": float(_num(new_li.get("salediscount") or new_li.get("discount"), old_snapshot["discount"])),
+                                            "old_stock": old_snapshot["stock"],
+                                            "new_stock": old_snapshot["stock"],
+                                            "reason": "Physical Stock Audit - Attributes",
+                                            "patch": patch,
+                                        }),
+                                    )
+                                )
+
+                            if delta is not None:
+                                orig_qty = round(
+                                    float(
+                                        _num(
+                                            new_li.get("original_buyingqty")
+                                            if new_li.get("original_buyingqty") not in (None, "", 0)
+                                            else (new_li.get("buyingqty") or _resolve_item_available_qty(new_li, prod_by_id.get(str(new_li.get("productid") or det.get("productid") or "")))),
+                                            0,
+                                        )
+                                    ),
+                                    4,
+                                )
+                                prev_addless = round(float(_num(new_li.get("addless"), 0)), 4)
+                                prev_stock = round(orig_qty + prev_addless, 4)
+                                target_addless = round(float(delta), 4)
+                                target_stock = round(orig_qty + target_addless, 4)
+                                if target_stock < -1e-9:
+                                    raise HTTPException(
+                                        status_code=400,
+                                        detail=f"Cannot reduce barcode '{bc}' below 0 (Qty: {orig_qty:g}, Add/Less: {target_addless:g}).",
+                                    )
+                                target_stock = max(0.0, target_stock)
+                                move_delta = round(target_stock - prev_stock, 4)
+                                if abs(move_delta) > 1e-9:
+                                    new_li["original_buyingqty"] = orig_qty  # Preserve original Qty!
+                                    new_li["buyingqty"] = orig_qty           # Never overwrite original Qty!
+                                    new_li["addless"] = target_addless
+                                    new_li["qty"] = target_stock
+                                    new_li["rstock"] = target_stock
+                                    new_li["wstock"] = target_stock
+                                    new_li["available_qty"] = target_stock
+                                    new_li["audit_stock"] = target_stock
+                                    pid_int = int(_num(new_li.get("productid") or det.get("productid"), 0))
+                                    move_int = int(round(move_delta))
+                                    if pid_int > 0 and move_int != 0:
+                                        pobj = prod_by_id.get(str(pid_int))
+                                        if pobj:
+                                            pobj.stock_qty = max(0, int(pobj.stock_qty or 0) + move_int)
+                                        db.add(
+                                            StockMovement(
+                                                product_id=pid_int,
+                                                change_qty=move_int,
+                                                reason="audit_add" if move_int > 0 else "audit_remove",
+                                                reference=bc,
+                                            )
+                                        )
+                                    applied_adjustments += 1
+
+                            new_li["Details"] = det
+                            items_list[idx] = new_li
+                            rec_changed = True
+                        if rec_changed:
+                            inv_data["Lrinvoiceitems"] = items_list
+                            rec.payload_json = json.dumps(inv_data)
+                            rec.updated_at = datetime.now(timezone.utc)
+
+                    for prec in pending_recs:
+                        prec.status = "Synced"
+                        prec.updated_at = datetime.now(timezone.utc)
+                    db.commit()
+            except HTTPException:
+                db.rollback()
+                raise
+            except Exception as exc:
+                db.rollback()
+                raise HTTPException(status_code=500, detail=f"Synchronization failed and was rolled back: {exc}")
+
+            # 2. Re-read real DB stock and compute exact summary counts
+            real_rows = _search_full_stock_audit(db, d)
+            real_by_bc = {str(r.get("barcode") or "").strip().upper(): r for r in real_rows}
+            available_stock = round(sum(float(r.get("qty") or 0) for r in real_rows), 4)
+
+            valid_items: List[Dict[str, Any]] = []
+            missing_items: List[Dict[str, Any]] = []
+            uploaded_stock = 0.0
+            valid_stock = 0.0
+            missing_stock = 0.0
+            seen_sub: set[str] = set()
+
+            for srow in submitted:
+                if not isinstance(srow, dict):
+                    continue
+                sbc = str(srow.get("barcode") or "").strip().upper()
+                if not sbc or sbc in seen_sub:
+                    continue
+                seen_sub.add(sbc)
+                sqty = float(_num(srow.get("qty") or srow.get("stock") or srow.get("uploaded_qty"), 0))
+                uploaded_stock += sqty
+                matched = real_by_bc.get(sbc)
+                if matched is not None:
+                    valid_stock += sqty
+                    valid_items.append({**matched, "uploaded_qty": sqty, "audit_status": "Valid"})
+                else:
+                    missing_stock += sqty
+                    missing_items.append({**srow, "barcode": sbc, "qty": sqty, "audit_status": "Missing"})
+
+            payload_save = {
+                "companyid": d.get("companyid"),
+                "locationid": d.get("locationid"),
+                "available_stock": available_stock,
+                "uploaded_stock": round(uploaded_stock, 4),
+                "valid_stock": round(valid_stock, 4),
+                "missing_stock": round(missing_stock, 4),
+                "valid_count": len(valid_items),
+                "missing_count": len(missing_items),
+                "applied_corrections": applied_corrections,
+                "applied_adjustments": applied_adjustments,
+                "items": valid_items,
+                "missing_items": missing_items,
+                "synced_on": _now_ddmmyyyy(),
+            }
+            saved = _save_qr(db, "FullstocksyncService", "AUD", payload_save, "Synced")
+            return {
+                "success": True,
+                "applied_corrections": applied_corrections,
+                "applied_adjustments": applied_adjustments,
+                "available_stock": available_stock,
+                "uploaded_stock": round(uploaded_stock, 4),
+                "valid_stock": round(valid_stock, 4),
+                "missing_stock": round(missing_stock, 4),
+                "valid_count": len(valid_items),
+                "missing_count": len(missing_items),
+                "valid_items": valid_items,
+                "missing_items": missing_items,
+                "fresh_rows": real_rows,
+                "Item": saved,
+            }
 
     # 13. PromotionsService (Sale Promotion Scheme)
     if svc_l == "promotionsservice":

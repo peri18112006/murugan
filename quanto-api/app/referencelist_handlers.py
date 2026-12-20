@@ -13,6 +13,108 @@ from sqlalchemy.orm import Session
 from .models import AttributeItem, AuditLog, Product, QuantoRecord, SupplierBrandLink
 
 
+# Exact 25 original Select Type dropdown values in exact order
+REFERENCE_TYPE_CATALOG: List[Dict[str, str]] = [
+    {"code": "SIZE", "name": "SIZE"},
+    {"code": "FIT", "name": "FIT"},
+    {"code": "PATTERN", "name": "PATTERN"},
+    {"code": "STYLE", "name": "STYLE"},
+    {"code": "TYPE", "name": "TYPE"},
+    {"code": "COLOUR", "name": "COLOUR"},
+    {"code": "MATERIAL", "name": "MATERIAL"},
+    {"code": "SLEEVE", "name": "SLEEVE"},
+    {"code": "STOCKMASTER", "name": "STOCK MASTER"},
+    {"code": "AGENT", "name": "AGENT"},
+    {"code": "UNITS", "name": "UNITS"},
+    {"code": "PRODUCTGROUPS", "name": "PRODUCT GROUPS"},
+    {"code": "PRODUCTHIERARCHY", "name": "PRODUCT HIERARCHY"},
+    {"code": "SUPPLIERGROUP", "name": "SUPPLIER GROUP"},
+    {"code": "CUSTOMERGROUP", "name": "CUSTOMER GROUP"},
+    {"code": "BUYERGROUP", "name": "BUYER GROUP"},
+    {"code": "BARCODE", "name": "BARCODE"},
+    {"code": "SECTION", "name": "SECTION"},
+    {"code": "PRICETAG", "name": "PRICE TAG"},
+    {"code": "SELLINGPRICETEMPLATE", "name": "SELLING PRICE TEMPLATE"},
+    {"code": "PRODUCTCOLOUR", "name": "PRODUCT COLOUR"},
+    {"code": "DAILYPRICEGROUP", "name": "DAILY PRICE GROUP"},
+    {"code": "COREPRODUCTGROUP", "name": "CORE PRODUCT GROUP"},
+    {"code": "DUMPINGGROUP", "name": "DUMPING GROUP"},
+    {"code": "CUSTOMFIELDS", "name": "CUSTOM FIELDS"},
+]
+
+
+# Exact 51 Select Type values for Master -> Configuration (/reflist)
+CONFIG_SELECT_TYPE_CATALOG: List[Dict[str, str]] = [
+    {"code": "LOCATION", "name": "LOCATION"},
+    {"code": "COUNTER", "name": "COUNTER"},
+    {"code": "TAILORINGUNIT", "name": "TAILORING UNIT"},
+    {"code": "PRFREASON", "name": "PRF REASON"},
+    {"code": "RETURNREASON", "name": "RETURN REASON"},
+    {"code": "SALEREASON", "name": "SALE REASON"},
+    {"code": "SEASONS", "name": "SEASONS"},
+    {"code": "POTYPE", "name": "PO TYPE / BUDGET TYPE"},
+    {"code": "SETTINGS", "name": "SETTINGS"},
+    {"code": "BANK", "name": "BANK"},
+    {"code": "SWIPPINGMACHINE", "name": "SWIPPING MACHINE"},
+    {"code": "CARDTYPES", "name": "CARD TYPES"},
+    {"code": "COURIERTYPE", "name": "COURIER TYPE"},
+    {"code": "SALEAREA", "name": "SALE AREA"},
+    {"code": "DISCOUNTREMARK", "name": "DISCOUNT REMARK"},
+    {"code": "AREAGROUP1", "name": "AREA GROUP 1"},
+    {"code": "AREAGROUP2", "name": "AREA GROUP 2"},
+    {"code": "PRIORITY", "name": "PRIORITY"},
+    {"code": "CITY", "name": "CITY"},
+    {"code": "DISTRICT", "name": "DISTRICT"},
+    {"code": "STATE", "name": "STATE"},
+    {"code": "EXPENSESTYPE", "name": "EXPENSES TYPE"},
+    {"code": "CUSTOMERCATEGORY", "name": "CUSTOMER CATEGORY"},
+    {"code": "VENDOR", "name": "VENDOR"},
+    {"code": "OFFLINECLIENT", "name": "OFFLINE CLIENT"},
+    {"code": "AUTONUMBER", "name": "AUTO NUMBER"},
+    {"code": "LOANPROVIDER", "name": "LOAN PROVIDER"},
+    {"code": "DELIVERYLOCATION", "name": "DELIVERYLOCATION"},
+    {"code": "ADDITIONALCHARGES", "name": "ADDITIONAL CHARGES"},
+    {"code": "UPIPROVIDER", "name": "UPI PROVIDER"},
+    {"code": "JOBCHARGE", "name": "JOB WORK CHARGE"},
+    {"code": "TAILORINGCHARGE", "name": "TAILORING CHARGE"},
+    {"code": "BUNDLERACK", "name": "BUNDLE RACK"},
+    {"code": "DOCUMENTIMPORT", "name": "DOCUMENT IMPORT"},
+    {"code": "SUPPLIERGROUP", "name": "SUPPLIER GROUP"},
+    {"code": "VOUCHERTYPE", "name": "VOUCHER TYPE"},
+    {"code": "BUYERGROUP", "name": "BUYER GROUP"},
+    {"code": "CUSTOMERGROUP", "name": "CUSTOMER GROUP"},
+    {"code": "LEADEVENT", "name": "LEAD EVENT"},
+    {"code": "LEADSTATUS", "name": "LEAD STATUS"},
+    {"code": "LEADPRIORITY", "name": "LEAD PRIORITY"},
+    {"code": "ASSETTYPES", "name": "ASSET TYPES"},
+    {"code": "FOODCOUNTER", "name": "FOOD COUNTER"},
+    {"code": "DOCUMENTTYPE", "name": "DOCUMENT TYPE"},
+    {"code": "CRMSOURCES", "name": "CRM SOURCES"},
+    {"code": "CRMVISITING", "name": "CRM VISITING"},
+    {"code": "PURCHASETYPE", "name": "PURCHASE TYPE"},
+    {"code": "ADDRESSTYPE", "name": "ADDRESS TYPE"},
+    {"code": "TDSGROUP", "name": "TDS GROUP"},
+    {"code": "PERSONS", "name": "PERSONS"},
+    {"code": "DEBITNOTEREASON", "name": "DEBIT NOTE REASON"},
+]
+
+
+def get_config_type_catalog(db: Session) -> List[Dict[str, Any]]:
+    """Return the exact 51 original Select Type values for Master -> Configuration."""
+    return [
+        {"id": idx + 1, "code": item["code"], "name": item["name"]}
+        for idx, item in enumerate(CONFIG_SELECT_TYPE_CATALOG)
+    ]
+
+
+def get_reference_type_catalog(db: Session) -> List[Dict[str, Any]]:
+    """Return the exact 25 original Select Type dropdown values in exact order."""
+    return [
+        {"id": idx + 1, "code": item["code"], "name": item["name"]}
+        for idx, item in enumerate(REFERENCE_TYPE_CATALOG)
+    ]
+
+
 # Built-in default rows for schema ReferenceTypeList domains not already populated in STATIC_REF_LISTS
 EXTRA_ATTRIBUTE_DEFAULTS: Dict[str, List[Dict[str, Any]]] = {
     "UOM": [

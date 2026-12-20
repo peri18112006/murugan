@@ -471,6 +471,7 @@ export async function dispatchSupplierAction(
           SupplierCompany: comp,
         },
       });
+      const wasEditingExisting = Number(sup.id || 0) > 0;
       const saved = res?.Item || res || {};
       const hydrated = hydrateSupplierScopeState(saved);
       invalidateSupplierRefCache();
@@ -478,9 +479,12 @@ export async function dispatchSupplierAction(
         Item: cur.SearchCondition || {},
       });
       const rows = Array.isArray(freshList) ? freshList : [];
+      const freshSaved =
+        rows.find((r: any) => String(r.id) === String(saved.id)) || saved;
+      const refreshedHydrated = hydrateSupplierScopeState(freshSaved);
       setScope((prev) => ({
         ...prev,
-        ...hydrated,
+        ...(wasEditingExisting ? refreshedHydrated : createSupplierControllerInit()),
         SearchResult: rows,
         List: rows,
       }));

@@ -118,6 +118,23 @@ def handle_sreport_service(
             res.append(inv)
         return res
 
+    # Helper to load matching Sales Return Bills (SalesofferreturnService) — kept separate from PurchaseReturnService
+    def query_return_bills() -> list[tuple[QuantoRecord, dict[str, Any]]]:
+        recs = _load_qrecords(db, ["SalesofferreturnService"])
+        res = []
+        for r, d in recs:
+            ret_dt_str = str(d.get("returndate") or d.get("billdate") or (r.created_at.isoformat() if r.created_at else ""))
+            ret_dt = _pdate(ret_dt_str) or r.created_at
+            if not _in_range(ret_dt, fdt, tdt):
+                continue
+            ret_no = str(d.get("billno") or d.get("entryno") or f"SR-{r.id}").strip()
+            if bill_filter and bill_filter not in ret_no.lower() and bill_filter not in str(d.get("entryno") or "").lower():
+                continue
+            if loc_id and loc_id != 1:
+                continue
+            res.append((r, d))
+        return res
+
     if s_lower in ("retailreportservice", "mobilereportservice"):
         if a_lower == "searchsales":
             invs = query_invoices()
@@ -290,6 +307,41 @@ def handle_sreport_service(
                     "rounding": 0.0,
                     "amount": _num(i.total),
                 })
+            for r, d in query_return_bills():
+                ret_no = str(d.get("billno") or d.get("entryno") or f"SR-{r.id}").strip()
+                ret_dt = str(d.get("returndate") or d.get("billdate") or (r.created_at.isoformat() if r.created_at else ""))
+                ret_tot = _num(d.get("total") or d.get("netamount") or d.get("amount"))
+                ret_gst = _num(d.get("gst"))
+                ret_taxable = round(max(0.0, ret_tot - ret_gst), 2)
+                ret_qty = sum(_num(li.get("qty")) for li in (d.get("Billitems") or [])) or 0
+                rows.append({
+                    "id": -int(r.id),
+                    "location": str(d.get("location") or "Main Showroom - Madurai"),
+                    "counter": str(d.get("counter") or "Counter-01"),
+                    "employeename": "SVS Admin",
+                    "modifiedemployeename": "SVS Admin",
+                    "salerefname": "",
+                    "customer": str(d.get("customername") or d.get("particulars") or "Sales Return").strip(),
+                    "productname": str(d.get("customergst") or ""),
+                    "mobileno": str(d.get("phoneno") or ""),
+                    "sizename": "Madurai",
+                    "placeofsupply": "Tamil Nadu",
+                    "billno": ret_no,
+                    "billdate": ret_dt,
+                    "billtype": 2,
+                    "remarks": "Return Bill",
+                    "journalqty": round(ret_gst / 2.0, 2),
+                    "balanceqty": round(ret_gst / 2.0, 2),
+                    "billedqty": 0.0,
+                    "saleqty": -ret_qty,
+                    "total": -ret_tot,
+                    "discount": _num(d.get("discount")),
+                    "addlndiscount": _num(d.get("additionaldiscount")),
+                    "taxable": -ret_taxable,
+                    "saletax": -ret_gst,
+                    "rounding": _num(d.get("rounding")),
+                    "amount": -ret_tot,
+                })
             return rows
 
         if a_lower == "searchunsettledsales":
@@ -321,7 +373,9 @@ def handle_sreport_service(
 
         if a_lower == "searchdaysalessummary":
             invs = query_invoices()
-            if not invs:
+            ret_bills = query_return_bills()
+            cn_notes = [n for n in db.query(CreditNote).all() if _in_range(n.created_at, fdt, tdt)]
+            if not invs and not ret_bills and not cn_notes:
                 return []
             tot_sales = sum(_num(i.total) for i in invs)
             tot_disc = sum(_num(i.discount) for i in invs)
@@ -329,13 +383,19 @@ def handle_sreport_service(
             tot_card = sum(_pay_splits(i)["paid_card"] for i in invs)
             tot_upi = sum(_pay_splits(i)["paid_upi"] for i in invs)
             tot_credit = sum(_pay_splits(i)["paid_credit"] for i in invs)
+            ret_count = len(ret_bills) + len(cn_notes)
+            ret_value = round(
+                sum(_num(d.get("total") or d.get("netamount") or d.get("amount")) for _, d in ret_bills)
+                + sum(_num(n.total) for n in cn_notes),
+                2,
+            )
             return [{
                 "companyname": "SRI MURUGAN SILKS",
                 "billcount": len(invs),
                 "totalsales": tot_sales,
                 "billerdiscount": tot_disc,
-                "returnbills": 0,
-                "returnvalue": 0.0,
+                "returnbills": ret_count,
+                "returnvalue": ret_value,
                 "cancelbills": 0,
                 "cancelvalue": 0.0,
                 "approvedbills": 0,
@@ -346,7 +406,7 @@ def handle_sreport_service(
                 "creditsales": tot_credit,
                 "cashierdiscount": 0.0,
                 "cashieradjustment": 0.0,
-                "cashrefund": 0.0,
+                "cashrefund": ret_value,
                 "totalcollection": tot_cash + tot_card + tot_upi,
             }]
 
@@ -567,6 +627,94 @@ def handle_sreport_service(
                         "counter": "Counter-01",
                         "biller": i.created_by or "SVS Admin",
                         **sp,
+                    })
+            for r, d in query_return_bills():
+                ret_no = str(d.get("billno") or d.get("entryno") or f"SR-{r.id}").strip()
+                ret_dt = str(d.get("returndate") or d.get("billdate") or (r.created_at.isoformat() if r.created_at else ""))
+                for idx, li in enumerate(d.get("Billitems") or []):
+                    bc = str(li.get("barcode") or "").strip()
+                    if barcode_filter and barcode_filter not in bc.lower():
+                        continue
+                    qty = _num(li.get("qty"))
+                    price = _num(li.get("price") or li.get("etprice"))
+                    tax_pct = _num(li.get("taxpercentage") or li.get("tax"))
+                    taxable = _num(li.get("amount") or (price * qty))
+                    tax_amt = round(taxable * tax_pct / 100.0, 2)
+                    gross = round(taxable + tax_amt, 2)
+                    pid = int(_num(li.get("productId") or li.get("productid")))
+                    p = prod_map.get(pid)
+                    cost_total = _num(p.cost_price) * qty if p else 0.0
+                    rows.append({
+                        "id": -(int(r.id) * 1000 + idx + 1),
+                        "companyname": "SRI MURUGAN SILKS",
+                        "locationid": 1,
+                        "locationname": str(d.get("location") or "Main Showroom - Madurai"),
+                        "glncode": bc,
+                        "barcode": bc,
+                        "productname": str(li.get("product") or li.get("productname") or (p.name if p else "")),
+                        "sectionname": p.category if p else "",
+                        "hsncode": p.hsn_code if p else "50072010",
+                        "suppliername": "SRI MURUGAN SILKS",
+                        "invoiceno": "",
+                        "invoicedate": ret_dt,
+                        "measure": p.uom if p else "PCS",
+                        "brandname": p.brand if p else "",
+                        "stylename": "",
+                        "patternname": "",
+                        "designid": "",
+                        "sizename": "",
+                        "colourname": "",
+                        "materialname": "",
+                        "typename": "",
+                        "billno": ret_no,
+                        "billdate": ret_dt,
+                        "customername": str(d.get("customername") or d.get("particulars") or "Sales Return").strip(),
+                        "customergstno": str(d.get("customergst") or ""),
+                        "customeraddress": "",
+                        "gstno": str(d.get("customergst") or ""),
+                        "posid": 1,
+                        "mrp": _num(li.get("mrp") or price),
+                        "qty": -qty,
+                        "vqty": -qty,
+                        "price": price,
+                        "mrpvalue": -round(_num(li.get("mrp") or price) * qty, 2),
+                        "buyingprice": -cost_total,
+                        "taxoncostprice": 0.0,
+                        "ibuyingprice": -cost_total,
+                        "taxpercentage": tax_pct,
+                        "igsttaxpercentage": 0.0,
+                        "cgsttaxpercentage": tax_pct / 2.0,
+                        "sgsttaxpercentage": tax_pct / 2.0,
+                        "taxableamount": -taxable,
+                        "taxable": -taxable,
+                        "igst": 0.0,
+                        "cgst": -round(tax_amt / 2.0, 2),
+                        "sgst": -round(tax_amt / 2.0, 2),
+                        "tax": -tax_amt,
+                        "grossvalue": -gross,
+                        "discount": _num(li.get("discount")),
+                        "additionaldiscount": _num(li.get("adddiscount")),
+                        "addlndiscount": _num(li.get("adddiscount")),
+                        "schemediscount": 0.0,
+                        "totaldiscount": _num(li.get("discount")) + _num(li.get("adddiscount")),
+                        "receivable": -gross,
+                        "billvalue": -gross,
+                        "settlementdate": ret_dt,
+                        "settlementcode": f"RET-{r.id}",
+                        "loanprovider": "",
+                        "loanreferenceno": "",
+                        "loanamount": 0.0,
+                        "marginvalue": -round(gross - cost_total, 2),
+                        "counter": str(d.get("counter") or "Counter-01"),
+                        "biller": str(li.get("salesman") or "SVS Admin"),
+                        "remarks": "Return Bill",
+                        "paid_cash": 0.0,
+                        "paid_card": 0.0,
+                        "paid_upi": 0.0,
+                        "paid_credit": 0.0,
+                        "paid_voucher": 0.0,
+                        "paid_cheque": 0.0,
+                        "paid_neft": 0.0,
                     })
             return rows
 
@@ -990,7 +1138,7 @@ def handle_sreport_service(
     if s_lower == "couponservice":
         if a_lower == "searchcustomercreditnote":
             notes = db.query(CreditNote).order_by(CreditNote.id.desc()).all()
-            return [
+            out = [
                 {
                     "vouchertype": "CREDIT NOTE",
                     "issuedbyname": "SVS Admin",
@@ -1007,7 +1155,30 @@ def handle_sreport_service(
                     "mobileno": n.invoice.customer.phone if n.invoice and n.invoice.customer else "",
                 }
                 for n in notes
+                if _in_range(n.created_at, fdt, tdt)
             ]
+            for r, d in query_return_bills():
+                ret_no = str(d.get("billno") or d.get("entryno") or f"SR-{r.id}").strip()
+                ret_dt = str(d.get("returndate") or d.get("billdate") or (r.created_at.isoformat() if r.created_at else ""))
+                cust_nm = str(d.get("customername") or d.get("particulars") or "Sales Return").strip()
+                mob = str(d.get("phoneno") or "").strip()
+                val = _num(d.get("total") or d.get("netamount") or d.get("amount"))
+                out.append({
+                    "vouchertype": "RETURN BILL",
+                    "issuedbyname": "SVS Admin",
+                    "countername": str(d.get("counter") or "Counter-01"),
+                    "issuetocustomername": cust_nm,
+                    "issuetomobileno": mob,
+                    "vouchervalue": val,
+                    "validfrom": ret_dt,
+                    "validto": ret_dt,
+                    "vouchercode": ret_no,
+                    "billno": ret_no,
+                    "billdate": ret_dt,
+                    "customername": cust_nm,
+                    "mobileno": mob,
+                })
+            return out
         return []
 
     if s_lower == "customerservice" and a_lower.startswith("search"):

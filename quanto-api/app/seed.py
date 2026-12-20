@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 
 from .auth import hash_password
 from .billing import build_invoice
-from .models import Customer, Product, PurchaseOrder, PurchaseOrderItem, StockMovement, Supplier, User
+from .models import Customer, Product, PurchaseOrder, PurchaseOrderItem, QuantoRecord, StockMovement, Supplier, User
 from .schemas import InvoiceCreate, InvoiceItemCreate
 
 
@@ -30,6 +30,10 @@ def seed_database(db: Session) -> None:
         ]
         db.add_all(users)
         db.commit()
+
+    # If the user explicitly cleaned the database for fresh testing, never re-seed demo records on restart
+    if db.query(QuantoRecord.id).filter(QuantoRecord.service == "__db_cleaned_no_demo_seed__").first():
+        return
 
     if db.query(Product).count() == 0:
         products = [

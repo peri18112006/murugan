@@ -31,6 +31,7 @@ interface InfyGridViewProps {
   onCheckboxHeaderToggle?: (field: string, checked: boolean) => void;
   onCheckboxCellToggle?: (rowIdx: number, field: string, checked: boolean) => void;
   editableFields?: string[];
+  editOnlySelectedRows?: boolean;
   onCellEdit?: (rowIdx: number, field: string, value: any) => void;
   onSelectionChange?: (keys: string[], rows: Record<string, any>[]) => void;
   onRowEdit?: (row: Record<string, any>, idx: number) => void;
@@ -73,6 +74,7 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
   onCheckboxHeaderToggle,
   onCheckboxCellToggle,
   editableFields = ["iqty"],
+  editOnlySelectedRows = false,
   onCellEdit,
   onSelectionChange,
   onRowEdit,
@@ -121,20 +123,26 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
           field: k,
           header: k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toUpperCase(),
           width: 120,
-          format: typeof sample[k] === "number" ? "N2" : "",
+          format: typeof sample[k] === "number" ? "N0" : "",
         }));
     }
     return [
       { kind: "AddSimpleColumn", field: "doc_no", header: "Entry No", width: 120, format: "" },
       { kind: "AddSimpleColumn", field: "date", header: "Date", width: 110, format: "" },
       { kind: "AddSimpleColumn", field: "name", header: "Name / Particulars", width: 180, format: "" },
-      { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 110, format: "N2" },
+      { kind: "AddFormatedColumn", field: "amount", header: "Amount", width: 110, format: "N0" },
       { kind: "AddSimpleColumn", field: "status", header: "Status", width: 100, format: "" },
     ];
   }, [columns, rows]);
 
   const resolveRefText = (row: Record<string, any>, field: string, isRefCol = false, colRef?: string): string => {
     const fLower = field.toLowerCase();
+    if (fLower === "sizeid" || fLower === "sizename" || fLower === "size") {
+      const directSizeName = String(row.sizename || row.Details?.sizename || row.size || row.Details?.size || "").trim();
+      if (directSizeName && directSizeName.toLowerCase() !== "jump") {
+        return directSizeName;
+      }
+    }
     if (fLower === "mode") {
       if (row.Mode) return String(row.Mode);
       if (row.mode === 0 || row.mode === "0") return "Inward";
@@ -157,50 +165,75 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
       if (Array.isArray(explicitList)) {
         const foundExplicit = explicitList.find((it) => it && String(it.id) === String(raw));
         if (foundExplicit) return String(foundExplicit.name || foundExplicit.displayname || raw);
+        if (Number(raw) === 0) return "";
+        return String(raw);
       }
-      if (Number(raw) === 0) return "";
       const preferredKeys =
         fLower === "type"
           ? ["TypesofCourier", "ItemTypes", "FormItemTypes"]
-          : fLower === "brandid"
-            ? ["BrandName", "Brand"]
-            : fLower === "sizeid"
-              ? ["SizeList"]
-              : fLower === "colourid" || fLower === "colorid"
-                ? ["ColorList"]
-                : fLower === "styleid"
-                  ? ["StyleList"]
-                  : fLower === "patternid"
-                    ? ["PatternList"]
-                    : fLower === "fitid"
-                      ? ["FitList"]
-                      : fLower === "sleeveid"
-                        ? ["SleeveList"]
-                        : fLower === "typeid"
-                          ? ["TypeList", "ProductTypes"]
-                          : fLower === "materialid"
-                            ? ["MaterialList"]
-                            : fLower === "productid"
-                              ? ["AllProductList", "ProductList", "Products"]
-                              : fLower === "companyid"
-                                ? ["CourierCompany", "Transports", "Transport", "Company"]
-                                : fLower.includes("city")
-                                  ? ["City", "CITY", "Cities"]
-                                  : fLower.includes("agent")
-                                    ? ["Agents", "Agent"]
-                                    : fLower.includes("transport")
-                                      ? ["Transports", "Transport", "TransportList"]
-                                      : fLower.includes("status")
-                                        ? ["StatusList", "Status"]
-                                        : fLower.includes("supplier")
-                                          ? ["SupplierList", "Suppliers", "SupplierCompany", "Supplier"]
-                                          : fLower.includes("packedby") || fLower.includes("sentby") || fLower.includes("receivedby")
-                                            ? ["Employees"]
-                                            : fLower.includes("location")
-                                              ? ["Location", "LocationList", "RetialLocations", "WarehouseLocations"]
-                                              : fLower.includes("company")
-                                                ? ["Company", "BuyingCompany"]
-                                                : [];
+          : fLower === "producttype"
+            ? ["ProductType"]
+            : fLower === "salestaxid"
+              ? ["Sales", "SALESTAX", "Tax"]
+              : fLower === "purchasetaxid"
+                ? ["Purchase", "PURCHASETAX", "Tax"]
+                : fLower === "cesstaxid"
+                  ? ["CessTaxList"]
+                  : fLower === "sellingmode"
+                    ? ["SellingMode"]
+                    : fLower === "pricingmode"
+                      ? ["PricingMode"]
+                      : fLower === "productgroup"
+                        ? ["ProductGroups", "PRODUCTGROUPS"]
+                        : fLower === "salescounterid"
+                          ? ["SalesCounter", "DIVISION"]
+                          : fLower === "discountmode"
+                            ? ["Discount"]
+                            : fLower === "barcodemode"
+                              ? ["BarcodeMode"]
+                              : fLower === "barcodesource"
+                                ? ["BarcodeSources"]
+                                : fLower === "uomid"
+                                  ? ["UOM"]
+                                  : fLower === "brandid"
+                                    ? ["BrandName", "Brand"]
+                                    : fLower === "sizeid"
+                                      ? ["SizeList"]
+                                      : fLower === "colourid" || fLower === "colorid"
+                                        ? ["ColorList"]
+                                        : fLower === "styleid"
+                                          ? ["StyleList"]
+                                          : fLower === "patternid"
+                                            ? ["PatternList"]
+                                            : fLower === "fitid"
+                                              ? ["FitList"]
+                                              : fLower === "sleeveid"
+                                                ? ["SleeveList"]
+                                                : fLower === "typeid"
+                                                  ? ["TypeList", "ProductTypes"]
+                                                  : fLower === "materialid"
+                                                    ? ["MaterialList"]
+                                                    : fLower === "productid"
+                                                      ? ["AllProductList", "ProductList", "Products"]
+                                                      : fLower === "companyid"
+                                                        ? ["CourierCompany", "Transports", "Transport", "Company"]
+                                                        : fLower.includes("city")
+                                                          ? ["City", "CITY", "Cities"]
+                                                          : fLower.includes("agent")
+                                                            ? ["Agents", "Agent"]
+                                                            : fLower.includes("transport")
+                                                              ? ["Transports", "Transport", "TransportList"]
+                                                              : fLower.includes("status")
+                                                                ? ["StatusList", "Status"]
+                                                                : fLower.includes("supplier")
+                                                                  ? ["SupplierList", "Suppliers", "SupplierCompany", "Supplier"]
+                                                                  : fLower.includes("packedby") || fLower.includes("sentby") || fLower.includes("receivedby")
+                                                                    ? ["Employees"]
+                                                                    : fLower.includes("location")
+                                                                      ? ["Location", "LocationList", "RetialLocations", "WarehouseLocations"]
+                                                                      : fLower.includes("company")
+                                                                        ? ["Company", "BuyingCompany"]
+                                                                        : [];
 
       for (const k of preferredKeys) {
         const list = refDictionaries[k];
@@ -209,11 +242,30 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
           if (found) return String(found.name || found.displayname || raw);
         }
       }
+      if (Number(raw) === 0) return "";
       if (preferredKeys.length > 0) {
         return String(raw);
       }
+      const skipGenericKeys = new Set([
+        "LayoutConfig",
+        "ProductList",
+        "AllProductList",
+        "Products",
+        "AllProducts",
+        "SearchResult",
+        "SearchResults",
+        "List",
+        "TouchItems",
+        "BillItems",
+        "BarcodeList",
+        "PopupList",
+        "OrderItems",
+        "Items",
+        "SaleList",
+        "StockValueList",
+      ]);
       for (const [dictKey, list] of Object.entries(refDictionaries)) {
-        if (!Array.isArray(list) || dictKey === "LayoutConfig" || dictKey.endsWith("Config")) continue;
+        if (!Array.isArray(list) || skipGenericKeys.has(dictKey) || dictKey.endsWith("Config")) continue;
         const found = list.find(
           (it) => it && typeof it === "object" && "id" in it && "name" in it && String(it.id) === String(raw)
         );
@@ -326,7 +378,11 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
       );
     }
 
-    if (onCellEdit && editableFields.map((f) => f.toLowerCase()).includes(fLower)) {
+    if (
+      onCellEdit &&
+      editableFields.map((f) => f.toLowerCase()).includes(fLower) &&
+      (!editOnlySelectedRows || selectedSet.has(getRowKey(row, absIdx)))
+    ) {
       const isTextField = fLower === "designid";
       const val = fLower === "iqty" ? row.iqty ?? row.qty ?? "" : row[col.field] ?? row[fLower] ?? "";
       return (
@@ -465,17 +521,22 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
 
     if (
       col.format === "N2" ||
+      col.format === "N0" ||
+      fLower === "age" ||
       (typeof raw === "number" &&
         (fLower.includes("amount") ||
           fLower.includes("price") ||
           fLower.includes("total") ||
           fLower.includes("cost") ||
-          fLower.includes("value")))
+          fLower.includes("value") ||
+          fLower.includes("margin") ||
+          fLower.includes("disc") ||
+          fLower.includes("mrp") ||
+          fLower.includes("final") ||
+          fLower.includes("qty") ||
+          fLower.includes("tax")))
     ) {
-      return <span style={{ float: "right" }}>{formatIndianNumber(Number(raw), 2)}</span>;
-    }
-    if (col.format === "N0" || fLower === "age") {
-      return <span style={{ float: "right" }}>{formatIndianNumber(Number(raw), 0)}</span>;
+      return <span style={{ float: "right" }}>{formatIndianNumber(Math.round(Number(raw)), 0)}</span>;
     }
     if ((col.format === "dd/MM/yyyy" || col.format === "dd-MM-yyyy") && typeof raw === "string") {
       const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -538,9 +599,9 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
                 const cleanHeader = isIconCol
                   ? ""
                   : rawHeader
-                      .replace(/<[^>]*>?/g, "")
-                      .replace(/class=['"][^'"]*['"]/g, "")
-                      .trim();
+                    .replace(/<[^>]*>?/g, "")
+                    .replace(/class=['"][^'"]*['"]/g, "")
+                    .trim();
                 const displayHeader = col.header === "" ? "" : cleanHeader || "Action";
                 const isGroupCol = fLower === "grouping";
                 const allCbChecked = isCheckboxCol && pagedRows.length > 0 && pagedRows.every((r) => Boolean(r[col.field] ?? r[fLower]));
@@ -548,8 +609,18 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
                   <th
                     key={col.field + i}
                     style={{
-                      width: isIconCol || isGroupCol ? (col.width || 28) : Math.min(col.width || 80, 210),
-                      minWidth: isIconCol || isGroupCol ? (col.width || 24) : Math.min(col.width || 80, 210),
+                      width:
+                        isIconCol || isGroupCol
+                          ? (col.width || 28)
+                          : fLower === "name" || fLower === "productname"
+                            ? Math.max(col.width || 200, 220)
+                            : Math.min(col.width || 80, 210),
+                      minWidth:
+                        isIconCol || isGroupCol
+                          ? (col.width || 24)
+                          : fLower === "name" || fLower === "productname"
+                            ? Math.max(col.width || 200, 220)
+                            : Math.min(col.width || 80, 210),
                       textAlign: isIconCol || isGroupCol || isCheckboxCol || isWarningHeader ? "center" : undefined,
                     }}
                   >
@@ -668,7 +739,7 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
                         <input
                           type="checkbox"
                           checked={isSelected}
-                          onChange={() => {}}
+                          onChange={() => { }}
                         />
                       </td>
                     )}
@@ -692,17 +763,23 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
                             <input
                               type="checkbox"
                               checked={isSelected}
-                              onChange={() => {}}
+                              onChange={() => { }}
                             />
                           </td>
                         );
                       }
+                      const cellNode = resolveCell(row, col, absIdx);
+                      const cellTitle =
+                        typeof cellNode === "string" || typeof cellNode === "number"
+                          ? String(cellNode)
+                          : undefined;
                       return (
                         <td
                           key={col.field + "_" + cIdx}
+                          title={cellTitle}
                           style={isCentered ? { textAlign: "center" } : undefined}
                         >
-                          {resolveCell(row, col, absIdx)}
+                          {cellNode}
                         </td>
                       );
                     })}
@@ -720,7 +797,7 @@ export const InfyGridView: React.FC<InfyGridViewProps> = ({
                   if (val === undefined) return <td key={col.field + "_ft_" + cIdx} />;
                   return (
                     <td key={col.field + "_ft_" + cIdx} style={{ textAlign: "right", fontWeight: 700 }}>
-                      {typeof val === "number" ? formatIndianNumber(val, 2) : val}
+                      {typeof val === "number" ? formatIndianNumber(Math.round(val), 0) : val}
                     </td>
                   );
                 })}

@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .models import AuditLog, Customer, Invoice, Product, QuantoRecord, Supplier
@@ -134,8 +135,22 @@ def _is_within_window(expiry_enabled: bool, valid_from: Any, expiry_on: Any, ref
     return True
 
 
+BARCODE_NO_PAD_TYPES = {
+    "stock.barcode10",
+    "stock.barcode36",
+    "stock.barcode62",
+    "stock.packserial",
+    "stock.pack10",
+}
+
+
 def format_autonumber_preview(cfg: Dict[str, Any], increment: int = 0, ref_date: Optional[date] = None) -> str:
-    """Format a preview string honoring Prefix/Suffix expiry windows, Filler, and Length."""
+    """Format a preview string honoring Prefix/Suffix expiry windows, Filler, and Length.
+
+    For barcode number types, leading zero-padding is disabled so sequences format as
+    <prefix><seq><suffix> (e.g. A1, A2, ..., A10, A11) while other number types retain
+    their configured Filler/Length padding.
+    """
     raw_prefix = str(cfg.get("prefix") or "")
     raw_suffix = str(cfg.get("suffix") or "")
     prefix_ok = _is_within_window(bool(cfg.get("prefixexpiry")), cfg.get("prefixvalidfrom"), cfg.get("prefixexpiryon"), ref_date)
@@ -143,11 +158,209 @@ def format_autonumber_preview(cfg: Dict[str, Any], increment: int = 0, ref_date:
     active_prefix = raw_prefix if prefix_ok else ""
     active_suffix = raw_suffix if suffix_ok else ""
     seq_val = max(0, int(float(cfg.get("currentidentity") or 0))) + increment
-    nolength = max(1, int(float(cfg.get("nolength") or 6)))
-    raw_filler = str(cfg.get("filler") or "")
-    fill_char = raw_filler[0] if raw_filler else "0"
-    num_part = str(seq_val).rjust(nolength, fill_char)
+    cfg_type = str(cfg.get("type") or "").strip().lower()
+    if cfg_type in BARCODE_NO_PAD_TYPES:
+        num_part = str(seq_val)
+    else:
+        nolength = max(1, int(float(cfg.get("nolength") or 6)))
+        raw_filler = str(cfg.get("filler") or "")
+        if raw_filler:
+            num_part = str(seq_val).rjust(nolength, raw_filler[0])
+        else:
+            num_part = str(seq_val)
     return f"{active_prefix}{num_part}{active_suffix}"
+
+
+def acquire_sqlite_write_lock(db: Session) -> None:
+    """Acquire an immediate write lock on SQLite so concurrent sequence allocations serialize."""
+    try:
+        bind = db.get_bind()
+        if bind is None or bind.dialect.name != "sqlite":
+            return
+        if not db.in_transaction():
+            db.execute(text("BEGIN IMMEDIATE"))
+            return
+        # If SQLAlchemy already started a deferred read txn with no writes yet,
+        # upgrade only when safe by ending the read-only snapshot first.
+        if not db.new and not db.dirty and not db.deleted:
+            db.rollback()
+            db.execute(text("BEGIN IMMEDIATE"))
+    except Exception:
+        # Proceed safely if lock upgrade isn't permitted by driver state
+        pass
+
+
+def collect_existing_barcodes(db: Session) -> set[str]:
+    """Collect all existing barcodes (lowercased) across invoices and products to prevent duplicates."""
+    seen: set[str] = set()
+    for (pjson,) in db.query(QuantoRecord.payload_json).filter(QuantoRecord.service == "LrinvoiceService").all():
+        try:
+            d = json.loads(pjson or "{}")
+        except Exception:
+            continue
+        for li in d.get("Lrinvoiceitems") or []:
+            bc = str(li.get("barcode") or "").strip()
+            if bc:
+                seen.add(bc.lower())
+    for (bc,) in db.query(Product.barcode).all():
+        s = str(bc or "").strip()
+        if s:
+            seen.add(s.lower())
+    for (pjson,) in (
+        db.query(QuantoRecord.payload_json)
+        .filter(QuantoRecord.service.in_(["PackbarcodeService", "SplitbarcodehistoryService"]))
+        .all()
+    ):
+        try:
+            d = json.loads(pjson or "{}")
+        except Exception:
+            continue
+        for k in ("barcode", "packcode", "code"):
+            s = str(d.get(k) or "").strip()
+            if s:
+                seen.add(s.lower())
+    return seen
+
+
+def _barcode_types_for_mode(barcodemode: Optional[int]) -> List[str]:
+    """Map Product barcodemode to preferred Auto Number Configuration types."""
+    mode = _to_int(barcodemode, 2) if barcodemode is not None else 2
+    if mode == 1:
+        return ["stock.barcode36", "stock.barcode10", "stock.barcode62"]
+    if mode == 4:
+        return ["stock.packserial", "stock.barcode10", "stock.barcode36"]
+    if mode == 0:
+        return ["stock.barcode10", "stock.barcode36", "stock.barcode62"]
+    return ["stock.barcode10", "stock.barcode36", "stock.barcode62", "stock.packserial"]
+
+
+def resolve_barcode_autonumber_record(
+    db: Session,
+    companyid: int = 12,
+    locationid: Optional[int] = None,
+    floorid: Optional[int] = None,
+    barcodemode: Optional[int] = None,
+) -> Optional[QuantoRecord]:
+    """Find the most specific matching active Auto Number Configuration record for barcode generation."""
+    seed_default_autonumbers(db)
+    preferred_types = _barcode_types_for_mode(barcodemode)
+    all_bc_recs = (
+        db.query(QuantoRecord)
+        .filter(
+            QuantoRecord.service.ilike("AutonumberService"),
+            QuantoRecord.doc_no.in_(["stock.barcode10", "stock.barcode36", "stock.barcode62", "stock.packserial", "stock.pack10"]),
+        )
+        .order_by(QuantoRecord.id.asc())
+        .all()
+    )
+    if not all_bc_recs:
+        return None
+
+    parsed: List[tuple[QuantoRecord, Dict[str, Any]]] = []
+    for r in all_bc_recs:
+        try:
+            d = json.loads(r.payload_json or "{}")
+        except Exception:
+            continue
+        if d.get("isactive") is False:
+            continue
+        parsed.append((r, d))
+
+    if not parsed:
+        return None
+
+    c_id = _to_int(companyid, 0)
+    l_id = _to_int(locationid, 0) if locationid not in (None, "", 0, "0") else 0
+    f_id = _to_int(floorid, 0) if floorid not in (None, "", 0, "0") else 0
+
+    for tname in preferred_types:
+        cands = [(r, d) for r, d in parsed if str(d.get("type") or r.doc_no) == tname]
+        if not cands:
+            continue
+        if c_id > 0 and l_id > 0 and f_id > 0:
+            for r, d in cands:
+                if _to_int(d.get("companyid"), 0) == c_id and _to_int(d.get("locationid"), 0) == l_id and _to_int(d.get("floorid"), 0) == f_id:
+                    return r
+        if c_id > 0 and l_id > 0:
+            for r, d in cands:
+                if _to_int(d.get("companyid"), 0) == c_id and _to_int(d.get("locationid"), 0) == l_id:
+                    return r
+        if c_id > 0:
+            for r, d in cands:
+                if _to_int(d.get("companyid"), 0) == c_id:
+                    return r
+        return cands[0][0]
+    return parsed[0][0]
+
+
+def allocate_next_barcodes(
+    db: Session,
+    count: int,
+    companyid: int = 12,
+    locationid: Optional[int] = None,
+    floorid: Optional[int] = None,
+    barcodemode: Optional[int] = None,
+    existing_barcodes: Optional[set[str]] = None,
+) -> tuple[List[str], Dict[str, Any]]:
+    """Atomically allocate `count` continuous unique barcodes from Auto Number Configuration.
+
+    Does NOT commit; caller must commit both the invoice/line updates and this sequence
+    update in the same database transaction so failures roll back cleanly.
+    """
+    if count <= 0:
+        return [], {}
+    chosen = resolve_barcode_autonumber_record(
+        db,
+        companyid=companyid,
+        locationid=locationid,
+        floorid=floorid,
+        barcodemode=barcodemode,
+    )
+    if chosen is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No active Barcode Auto Number Configuration found. Configure 'Barcode - Numbers' in Setting / Auto Number Configuration first.",
+        )
+    try:
+        data = json.loads(chosen.payload_json or "{}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Invalid Barcode Auto Number Configuration payload.")
+
+    seen = existing_barcodes if existing_barcodes is not None else collect_existing_barcodes(db)
+    seq_val = max(0, _to_int(data.get("currentidentity"), 0))
+    allocated: List[str] = []
+
+    for _ in range(count):
+        attempts = 0
+        while True:
+            seq_val += 1
+            attempts += 1
+            if attempts > 100000:
+                raise HTTPException(status_code=500, detail="Unable to allocate a unique barcode sequence number.")
+            candidate = format_autonumber_preview({**data, "currentidentity": seq_val}, increment=0)
+            if not candidate or candidate.lower() in seen:
+                continue
+            seen.add(candidate.lower())
+            allocated.append(candidate)
+            break
+
+    data["currentidentity"] = seq_val
+    data["formatted_sample"] = format_autonumber_preview(data, increment=1)
+    data["modifiedon"] = datetime.now(timezone.utc).isoformat()
+    chosen.payload_json = json.dumps(data)
+    chosen.updated_at = datetime.now(timezone.utc)
+    db.flush()
+
+    meta = {
+        "autonumber_id": chosen.id,
+        "autonumber_type": str(data.get("type") or chosen.doc_no),
+        "prefix": str(data.get("prefix") or ""),
+        "suffix": str(data.get("suffix") or ""),
+        "nolength": _to_int(data.get("nolength"), 6),
+        "filler": str(data.get("filler") or ""),
+        "currentidentity": seq_val,
+    }
+    return allocated, meta
 
 
 def filter_locations_for_company(

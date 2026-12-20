@@ -136,6 +136,8 @@ class PaymentOut(BaseModel):
 class InvoiceItemCreate(BaseModel):
     product_id: int
     quantity: int = Field(gt=0)
+    barcode: Optional[str] = None
+    unit_price: Optional[float] = Field(default=None, gt=0)
 
 
 class InvoiceCreate(BaseModel):
@@ -144,6 +146,7 @@ class InvoiceCreate(BaseModel):
     discount: float = Field(ge=0, default=0.0)
     payment_mode: Literal["cash", "card", "upi", "credit"] = "cash"
     amount_paid: Optional[float] = Field(default=None, ge=0)
+    allow_negative_stock: bool = False
 
 
 class InvoiceItemOut(BaseModel):

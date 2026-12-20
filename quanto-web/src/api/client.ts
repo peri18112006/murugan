@@ -190,10 +190,11 @@ export const apiClient = {
   listInvoices: () => request<ApiInvoice[]>("/invoices"),
   createInvoice: (payload: {
     customer_id: number | null;
-    items: { product_id: number; quantity: number }[];
+    items: { product_id: number; quantity: number; barcode?: string; unit_price?: number }[];
     discount: number;
     payment_mode: "cash" | "card" | "upi" | "credit";
     amount_paid?: number;
+    allow_negative_stock?: boolean;
   }) => request<ApiInvoice>("/invoices", { method: "POST", body: JSON.stringify(payload) }),
   listSuppliers: () => request<ApiSupplier[]>("/suppliers"),
   listPurchaseOrders: () => request<ApiPurchaseOrder[]>("/purchase-orders"),

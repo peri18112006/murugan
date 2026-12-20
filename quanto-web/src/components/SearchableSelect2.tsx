@@ -17,6 +17,7 @@ interface SearchableSelect2Props {
   focusOnEnter?: string;
   ariaLabel?: string;
   onChange: (nextVal: string | number) => void;
+  onKeyEnter?: (chosenVal: string | number) => boolean | void;
 }
 
 /**
@@ -34,6 +35,7 @@ export const SearchableSelect2: React.FC<SearchableSelect2Props> = ({
   focusOnEnter,
   ariaLabel,
   onChange,
+  onKeyEnter,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -89,8 +91,9 @@ export const SearchableSelect2: React.FC<SearchableSelect2Props> = ({
     setOpen(false);
     setSearchText("");
     window.setTimeout(() => {
-      if (moveNext && triggerRef.current) {
-        focusNextFormElement(triggerRef.current);
+      if (moveNext) {
+        if (onKeyEnter && onKeyEnter(opt ? opt.value : value) === true) return;
+        if (triggerRef.current) focusNextFormElement(triggerRef.current);
       } else {
         triggerRef.current?.focus();
       }
@@ -146,6 +149,7 @@ export const SearchableSelect2: React.FC<SearchableSelect2Props> = ({
         const chosen = filteredOptions[activeIdx] || filteredOptions[0];
         if (chosen) commitSelection(chosen, true);
       } else if (triggerRef.current) {
+        if (onKeyEnter && onKeyEnter(value) === true) return;
         focusNextFormElement(triggerRef.current);
       }
     }

@@ -21,11 +21,38 @@ export function isElementFocusable(el: HTMLElement | null): el is HTMLElement {
 }
 
 const FOCUSABLE_FIELD_SELECTOR = [
-  'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"])',
+  'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"])',
   "select",
   ".quanto-select2-trigger",
   "textarea",
 ].join(", ");
+
+export function focusAndShowCursor(el: HTMLElement): void {
+  try {
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  } catch {
+    // ignore
+  }
+  el.focus();
+  const tag = el.tagName.toLowerCase();
+  if (tag === "input") {
+    const inp = el as HTMLInputElement;
+    const t = (inp.type || "text").toLowerCase();
+    if (["text", "number", "search", "tel", "email", "url", "password"].includes(t)) {
+      try {
+        inp.select();
+      } catch {
+        // number/email inputs in some browsers throw on setSelectionRange
+      }
+    }
+  } else if (tag === "textarea") {
+    try {
+      (el as HTMLTextAreaElement).select();
+    } catch {
+      // ignore
+    }
+  }
+}
 
 export function getActiveFormContainer(currentEl: HTMLElement): HTMLElement {
   return (
@@ -42,28 +69,50 @@ export function getActiveFormContainer(currentEl: HTMLElement): HTMLElement {
  * enabled form control in DOM order without submitting or clearing values.
  */
 export function focusNextFormElement(currentEl: HTMLElement): boolean {
-  const focusTargetAttr =
-    currentEl.getAttribute("data-focusonenter") || currentEl.getAttribute("focusonenter") || "";
-  if (focusTargetAttr) {
-    const scopeRoot = getActiveFormContainer(currentEl);
-    const candidate =
-      (scopeRoot.querySelector(`[data-focusid="${focusTargetAttr}"]`) as HTMLElement | null) ||
-      (document.querySelector(`[data-focusid="${focusTargetAttr}"]`) as HTMLElement | null);
-    if (candidate && candidate !== currentEl && isElementFocusable(candidate)) {
-      candidate.focus();
-      return true;
-    }
-  }
+  const selectWrap = currentEl.closest(".quanto-select2-wrap");
+  const normalizedEl =
+    (selectWrap?.querySelector<HTMLElement>(".quanto-select2-trigger") as HTMLElement | null) ||
+    currentEl;
 
-  const container = getActiveFormContainer(currentEl);
+  const container = getActiveFormContainer(normalizedEl);
   const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_FIELD_SELECTOR)).filter(
     (el) => isElementFocusable(el)
   );
-  const idx = candidates.indexOf(currentEl);
-  if (idx >= 0 && idx + 1 < candidates.length) {
-    const nextEl = candidates[idx + 1];
-    nextEl.focus();
+  const curIdx = candidates.indexOf(normalizedEl);
+
+  const focusTargetAttr =
+    normalizedEl.getAttribute("data-focusonenter") || normalizedEl.getAttribute("focusonenter") || "";
+  if (focusTargetAttr) {
+    const candidate =
+      (container.querySelector(`[data-focusid="${focusTargetAttr}"]`) as HTMLElement | null) ||
+      (document.querySelector(`[data-focusid="${focusTargetAttr}"]`) as HTMLElement | null);
+    if (candidate && candidate !== normalizedEl && isElementFocusable(candidate)) {
+      // Prefer explicit target when it is forward in DOM order or outside current container list
+      const candIdx = candidates.indexOf(candidate);
+      if (candIdx < 0 || curIdx < 0 || candIdx > curIdx) {
+        focusAndShowCursor(candidate);
+        return true;
+      }
+    }
+  }
+
+  if (curIdx >= 0 && curIdx + 1 < candidates.length) {
+    focusAndShowCursor(candidates[curIdx + 1]);
     return true;
+  }
+
+  // Fallback: if container had only 1 field or current wasn't found inside container, try visual/DOM next in .content
+  if (container !== document.body) {
+    const outer =
+      (normalizedEl.closest(".content") as HTMLElement | null) || document.body;
+    const outerCandidates = Array.from(outer.querySelectorAll<HTMLElement>(FOCUSABLE_FIELD_SELECTOR)).filter(
+      (el) => isElementFocusable(el)
+    );
+    const outerIdx = outerCandidates.indexOf(normalizedEl);
+    if (outerIdx >= 0 && outerIdx + 1 < outerCandidates.length) {
+      focusAndShowCursor(outerCandidates[outerIdx + 1]);
+      return true;
+    }
   }
 
   // On final editable field: check explicit primary action button within container (focus only, do not submit unexpectedly)
@@ -71,7 +120,7 @@ export function focusNextFormElement(currentEl: HTMLElement): boolean {
     container.querySelectorAll<HTMLElement>('button[type="submit"], button.btn-primary, button.btn-success')
   ).find((btn) => isElementFocusable(btn));
   if (submitBtn) {
-    submitBtn.focus();
+    focusAndShowCursor(submitBtn);
     return true;
   }
 

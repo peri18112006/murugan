@@ -9,6 +9,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { formatIndianNumber } from "../../utils/format";
+import { apiClient } from "../../api/client";
 import { useQuanto, type PosBillItem, type PosBillRecord } from "../../store/quantoStore";
 
 export const PosSalesPage: React.FC<{ title?: string; touchMode?: boolean }> = ({
@@ -46,12 +47,28 @@ export const PosSalesPage: React.FC<{ title?: string; touchMode?: boolean }> = (
   );
 
   const addProductToCart = useCallback(
-    (barcodeOrQuery: string) => {
-      const q = barcodeOrQuery.trim().toLowerCase();
+    async (barcodeOrQuery: string) => {
+      const trimmed = barcodeOrQuery.trim();
+      const q = trimmed.toLowerCase();
       if (!q) return;
-      const found = state.products.find(
+      let found: any = state.products.find(
         (p) => p.barcode.toLowerCase() === q || p.code.toLowerCase() === q || p.name.toLowerCase().includes(q)
       );
+      if (!found) {
+        try {
+          const apiProd = await apiClient.getByBarcode(trimmed);
+          found = {
+            apiId: apiProd.id,
+            barcode: apiProd.barcode,
+            code: apiProd.code,
+            name: apiProd.name,
+            salePrice: apiProd.selling_price,
+            gstPct: apiProd.gst_rate,
+          };
+        } catch {
+          found = null;
+        }
+      }
       if (!found) {
         notify(`Barcode / item "${barcodeOrQuery}" not found`, "error");
         return;
@@ -104,7 +121,7 @@ export const PosSalesPage: React.FC<{ title?: string; touchMode?: boolean }> = (
       }
       lastKeyTimeRef.current = now;
 
-      if (e.key === "Enter" && scanBufferRef.current.length >= 4) {
+      if (e.key === "Enter" && scanBufferRef.current.length >= 1) {
         const code = scanBufferRef.current;
         scanBufferRef.current = "";
         addProductToCart(code);

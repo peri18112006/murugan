@@ -15,6 +15,11 @@ from .schemas import ProductAdjustRequest, ProductRestockRequest, PurchaseOrderC
 
 
 def restock_product(db: Session, payload: ProductRestockRequest, actor: str = "system") -> Product:
+    if payload.quantity <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Restock quantity must be greater than 0",
+        )
     product = db.get(Product, payload.product_id)
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")

@@ -39,6 +39,7 @@
             </li>
             <li style="cursor:pointer" ng-show="UserInfo.p_STOCKADJUSTMENT.create" ng-click="SynchronizeStockComformation(false)"><a><i class="fa fa-save"></i>Synchronize</a></li>
             <li style="cursor:pointer" ng-show="UserInfo.p_CANCHANGEPRODATTRIBUTE.view" ng-click="ShowChangeDialog()"><a><i class="fa fa-save"></i>Attributes</a></li>
+            <li style="cursor:pointer" ng-click="OpenStockAuditReport()"><a><i class="fa fa-file-text-o"></i>Report</a></li>
             <li ng-show="StockResult.length>0" style="cursor:pointer" ng-click="PrintBarcode()"><a><i class="fa fa-barcode"></i>Print</a></li>
             <li ng-show="StockResult.length>0" style="cursor:pointer" ng-click="exporttoExcel(igrid,'Stock')"><a><i class="fa fa-download"></i>Export</a></li>
         </ol>
@@ -61,6 +62,7 @@
             </li>
             <li style="cursor:pointer" ng-show="UserInfo.p_STOCKADJUSTMENT.create" ng-click="SynchronizeStockComformation(false)"><a><i class="fa fa-save"></i>Synchronize</a></li>
             <li style="cursor:pointer" ng-show="UserInfo.p_CANCHANGEPRODATTRIBUTE.view" ng-click="ShowChangeDialog()"><a><i class="fa fa-save"></i>Attributes</a></li>
+            <li style="cursor:pointer" ng-click="OpenStockAuditReport()"><a><i class="fa fa-file-text-o"></i>Report</a></li>
             <li ng-show="StockResult.length>0" style="cursor:pointer" ng-click="PrintBarcode()"><a><i class="fa fa-barcode"></i>Print</a></li>
             <li ng-show="StockResult.length>0" style="cursor:pointer" ng-click="exporttoExcel(igrid,'Stock')"><a><i class="fa fa-download"></i>Export</a></li>
         </ol>
@@ -97,6 +99,7 @@
             </li>
             <li style="cursor:pointer" ng-show="UserInfo.p_STOCKADJUSTMENT.create" ng-click="SynchronizeStockComformation(false)"><a><i class="fa fa-save"></i>Synchronize</a></li>
             <li style="cursor:pointer" ng-show="UserInfo.p_CANCHANGEPRODATTRIBUTE.view" ng-click="ShowChangeDialog()"><a><i class="fa fa-save"></i>Attributes</a></li>
+            <li style="cursor:pointer" ng-click="OpenStockAuditReport()"><a><i class="fa fa-file-text-o"></i>Report</a></li>
             <li ng-show="StockResult.length>0" style="cursor:pointer" ng-click="PrintBarcode()"><a><i class="fa fa-barcode"></i>Print</a></li>
             <li ng-show="StockResult.length>0" style="cursor:pointer" ng-click="exporttoExcel(igrid,'Stock')"><a><i class="fa fa-download"></i>Export</a></li>
         </ol>
